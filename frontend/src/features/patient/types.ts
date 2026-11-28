@@ -85,8 +85,25 @@ export interface ClaimSessionRequest {
   staff_alert_consent: boolean;
 }
 
+export interface SubmitAnswerRequest {
+  question_id: string;
+  text: string;
+  input_mode: 'voice' | 'text';
+  expected_revision: number;
+  client_request_id: string;
+}
+
+export interface SkipQuestionRequest {
+  question_id: string;
+  expected_revision: number;
+  client_request_id: string;
+}
+
 export interface ApiError {
   code: string;
   message: string;
   request_id?: string;
 }
+
+export type SpeechRecognitionState = 'idle' | 'listening' | 'processing' | 'error';
+export type SpeechSynthesisState = 'idle' | 'speaking' | 'paused' | 'unsupported';

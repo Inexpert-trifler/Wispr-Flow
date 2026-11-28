@@ -450,3 +450,270 @@ body {
   letter-spacing: 2px;
   margin: 1rem 0;
 }
+
+/* --- S-02 Voice Controls & Intake Screen Additions --- */
+
+.intake-lang-pill {
+  background: #f1f5f9;
+  border: 1px solid var(--patient-border);
+  padding: 0.25rem 0.65rem;
+  border-radius: 20px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--patient-text-muted);
+}
+
+.question-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 0.5rem;
+}
+
+.question-badge {
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--patient-primary);
+  letter-spacing: 0.5px;
+}
+
+.skippable-tag {
+  font-size: 0.75rem;
+  background: #f1f5f9;
+  color: var(--patient-text-muted);
+  padding: 0.2rem 0.5rem;
+  border-radius: 4px;
+}
+
+.patient-voice-controls {
+  margin: 1.25rem 0;
+  background: #f8fafc;
+  border: 1.5px dashed var(--patient-border);
+  border-radius: var(--patient-radius);
+  padding: 1.25rem;
+}
+
+.voice-buttons-bar {
+  display: flex;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.mic-action-btn {
+  flex: 1;
+  min-width: 220px;
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  background: white;
+  border: 2px solid var(--patient-primary);
+  color: var(--patient-primary);
+  border-radius: var(--patient-radius);
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.mic-action-btn:hover:not(:disabled) {
+  background: #eff6ff;
+}
+
+.mic-action-btn.listening {
+  background: #ef4444;
+  border-color: #dc2626;
+  color: white;
+}
+
+.mic-action-btn.pulse {
+  animation: pulse-ring 1.5s infinite;
+}
+
+@keyframes pulse-ring {
+  0% {
+    box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.4);
+  }
+  70% {
+    box-shadow: 0 0 0 10px rgba(239, 68, 68, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(239, 68, 68, 0);
+  }
+}
+
+.speaker-action-btn {
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.5rem 1rem;
+  background: white;
+  border: 1px solid var(--patient-border);
+  color: var(--patient-text);
+  border-radius: var(--patient-radius);
+  font-size: 0.9rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.speaker-action-btn:hover:not(:disabled) {
+  background: #f1f5f9;
+}
+
+.speaker-action-btn.speaking {
+  border-color: var(--patient-primary);
+  color: var(--patient-primary);
+  background: #eff6ff;
+}
+
+.voice-status-feedback {
+  margin-top: 0.75rem;
+}
+
+.status-indicator {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+
+.listening-indicator {
+  color: #dc2626;
+}
+
+.pulse-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ef4444;
+  animation: blink 0.8s infinite alternate;
+}
+
+@keyframes blink {
+  from { opacity: 1; }
+  to { opacity: 0.2; }
+}
+
+.processing-indicator {
+  color: #2563eb;
+}
+
+.voice-error-callout {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  background: var(--patient-error-bg);
+  border: 1px solid var(--patient-error-border);
+  color: var(--patient-error-text);
+  padding: 0.5rem 0.75rem;
+  border-radius: 8px;
+  font-size: 0.85rem;
+}
+
+.voice-unsupported-note {
+  font-size: 0.85rem;
+  color: var(--patient-text-muted);
+}
+
+.voice-disclaimer {
+  margin: 0.75rem 0 0;
+  color: var(--patient-text-muted);
+  line-height: 1.35;
+}
+
+/* Transcript Textarea */
+.transcript-section {
+  margin-top: 1rem;
+}
+
+.patient-transcript-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  font-size: 1rem;
+  font-family: var(--patient-font);
+  padding: 0.75rem 1rem;
+  border: 2px solid var(--patient-border);
+  border-radius: var(--patient-radius);
+  color: var(--patient-text);
+  background: white;
+  line-height: 1.5;
+  resize: vertical;
+  outline: none;
+}
+
+.patient-transcript-textarea:focus {
+  border-color: var(--patient-primary);
+}
+
+.interim-preview {
+  margin-top: 0.35rem;
+  font-size: 0.85rem;
+  color: #2563eb;
+}
+
+/* Actions Grid */
+.intake-actions-grid {
+  display: flex;
+  gap: 0.75rem;
+  margin-top: 1.25rem;
+  flex-direction: column;
+}
+
+@media (min-width: 480px) {
+  .intake-actions-grid {
+    flex-direction: row;
+  }
+}
+
+/* Urgent Alert Card */
+.patient-urgent-alert {
+  background: #fef2f2;
+  border: 2px solid #ef4444;
+  color: #991b1b;
+  border-radius: var(--patient-radius);
+  padding: 1rem;
+  margin-bottom: 1.25rem;
+}
+
+.urgent-header {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.95rem;
+}
+
+.urgent-icon {
+  font-size: 1.25rem;
+}
+
+.btn-urgent-ack {
+  margin-top: 0.75rem;
+  background: #dc2626;
+  color: white;
+  border: none;
+  padding: 0.5rem 1rem;
+  border-radius: 8px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.intake-complete-card {
+  text-align: center;
+  padding: 2.5rem 1.5rem;
+}
+
+.complete-badge {
+  display: inline-block;
+  background: #d1fae5;
+  color: #065f46;
+  font-weight: 600;
+  padding: 0.35rem 0.75rem;
+  border-radius: 20px;
+  font-size: 0.85rem;
+  margin-bottom: 1rem;
+}
