@@ -1,0 +1,452 @@
+/**
+ * MediBrief AI - Patient Experience Stylesheet
+ * Optimized for mobile viewport, high contrast, accessible tap targets (>= 44px)
+ */
+
+:root {
+  --patient-primary: #1060eb;
+  --patient-primary-hover: #0b49b8;
+  --patient-bg: #f8fafc;
+  --patient-card-bg: #ffffff;
+  --patient-text: #0f172a;
+  --patient-text-muted: #475569;
+  --patient-border: #e2e8f0;
+  --patient-warning-bg: #fef3c7;
+  --patient-warning-border: #f59e0b;
+  --patient-warning-text: #92400e;
+  --patient-error-bg: #fee2e2;
+  --patient-error-border: #ef4444;
+  --patient-error-text: #991b1b;
+  --patient-success-bg: #ecfdf5;
+  --patient-success-border: #10b981;
+  --patient-success-text: #065f46;
+  --patient-radius: 12px;
+  --patient-font: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+}
+
+body {
+  margin: 0;
+  padding: 0;
+  font-family: var(--patient-font);
+  background-color: var(--patient-bg);
+  color: var(--patient-text);
+  line-height: 1.5;
+}
+
+.patient-container {
+  max-width: 580px;
+  margin: 0 auto;
+  padding: 1.25rem 1rem 3rem;
+  box-sizing: border-box;
+}
+
+.loading-container {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 60vh;
+  gap: 1rem;
+}
+
+.spinner {
+  width: 40px;
+  height: 40px;
+  border: 4px solid var(--patient-border);
+  border-top-color: var(--patient-primary);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+/* Header */
+.patient-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-bottom: 1rem;
+  margin-bottom: 1.25rem;
+  border-bottom: 1px solid var(--patient-border);
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.patient-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.brand-logo {
+  font-size: 2rem;
+}
+
+.patient-title {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: var(--patient-text);
+}
+
+.patient-subtitle {
+  margin: 0.2rem 0 0;
+  font-size: 0.875rem;
+  color: var(--patient-text-muted);
+}
+
+.fixture-badge-wrapper {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.25rem;
+}
+
+.fixture-badge {
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 0.25rem 0.5rem;
+  border-radius: 6px;
+  text-transform: uppercase;
+}
+
+.badge-demo {
+  background: #fef08a;
+  color: #854d0e;
+  border: 1px solid #facc15;
+}
+
+.badge-live {
+  background: #bbf7d0;
+  color: #166534;
+  border: 1px solid #4ade80;
+}
+
+.text-toggle-btn {
+  background: none;
+  border: none;
+  color: var(--patient-primary);
+  font-size: 0.75rem;
+  cursor: pointer;
+  text-decoration: underline;
+  padding: 0;
+}
+
+/* Resume Banner */
+.patient-resume-banner {
+  background-color: #eff6ff;
+  border: 1px solid #93c5fd;
+  border-radius: var(--patient-radius);
+  padding: 1rem;
+  margin-bottom: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.resume-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.btn-primary-small {
+  background: var(--patient-primary);
+  color: white;
+  border: none;
+  padding: 0.5rem 0.85rem;
+  border-radius: 8px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn-secondary-small {
+  background: white;
+  color: var(--patient-text-muted);
+  border: 1px solid var(--patient-border);
+  padding: 0.5rem 0.85rem;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+/* Error Banner */
+.patient-error-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  background-color: var(--patient-error-bg);
+  border: 1px solid var(--patient-error-border);
+  color: var(--patient-error-text);
+  border-radius: var(--patient-radius);
+  padding: 0.875rem 1rem;
+  margin-bottom: 1.25rem;
+}
+
+.error-icon {
+  font-size: 1.25rem;
+}
+
+.error-content p {
+  margin: 0.25rem 0 0;
+  font-size: 0.875rem;
+}
+
+/* Form Groups */
+.patient-form-group {
+  margin-bottom: 1.25rem;
+}
+
+.patient-field-label {
+  display: block;
+  font-size: 0.95rem;
+  font-weight: 600;
+  margin-bottom: 0.5rem;
+  color: var(--patient-text);
+}
+
+.required-star {
+  color: var(--patient-error-border);
+}
+
+.patient-text-input {
+  width: 100%;
+  box-sizing: border-box;
+  font-size: 1.05rem;
+  padding: 0.75rem 1rem;
+  border: 2px solid var(--patient-border);
+  border-radius: var(--patient-radius);
+  color: var(--patient-text);
+  background: white;
+  min-height: 48px;
+  outline: none;
+  transition: border-color 0.15s ease-in-out;
+}
+
+.patient-text-input:focus {
+  border-color: var(--patient-primary);
+}
+
+.field-help-text {
+  display: block;
+  font-size: 0.8rem;
+  color: var(--patient-text-muted);
+  margin-top: 0.35rem;
+}
+
+/* Language Selector */
+.patient-language-selector {
+  margin-bottom: 1.25rem;
+}
+
+.patient-language-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 0.5rem;
+}
+
+.patient-lang-button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 0.75rem 1rem;
+  min-height: 52px;
+  background: white;
+  border: 2px solid var(--patient-border);
+  border-radius: var(--patient-radius);
+  cursor: pointer;
+  transition: all 0.15s ease;
+  text-align: left;
+}
+
+.patient-lang-button:hover:not(:disabled) {
+  border-color: #cbd5e1;
+}
+
+.patient-lang-button.active {
+  border-color: var(--patient-primary);
+  background-color: #eff6ff;
+}
+
+.lang-native {
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--patient-text);
+}
+
+.lang-code {
+  font-size: 0.75rem;
+  color: var(--patient-text-muted);
+  margin-top: 0.15rem;
+}
+
+/* Synthetic Notice */
+.patient-synthetic-notice-box {
+  background-color: var(--patient-warning-bg);
+  border: 1.5px solid var(--patient-warning-border);
+  border-radius: var(--patient-radius);
+  padding: 1rem;
+  margin-bottom: 1.25rem;
+}
+
+.notice-header {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.notice-icon {
+  font-size: 1.25rem;
+}
+
+.notice-title {
+  color: var(--patient-warning-text);
+  font-size: 0.95rem;
+}
+
+.notice-text {
+  font-size: 0.875rem;
+  color: var(--patient-warning-text);
+  margin: 0 0 0.75rem;
+  line-height: 1.4;
+}
+
+/* Checkboxes */
+.patient-checkbox-label {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  cursor: pointer;
+  font-size: 0.9rem;
+}
+
+.patient-checkbox-label input[type="checkbox"] {
+  width: 22px;
+  height: 22px;
+  min-width: 22px;
+  cursor: pointer;
+  margin-top: 2px;
+}
+
+.notice-checkbox .checkbox-text {
+  color: var(--patient-warning-text);
+  font-weight: 600;
+}
+
+.notice-subtext {
+  display: block;
+  font-weight: 400;
+  margin-top: 0.2rem;
+}
+
+/* Consents */
+.patient-consent-group {
+  background: white;
+  border: 1px solid var(--patient-border);
+  border-radius: var(--patient-radius);
+  padding: 1rem;
+  margin-bottom: 1.5rem;
+}
+
+.patient-consent-title {
+  margin: 0 0 0.75rem;
+  font-size: 0.95rem;
+  color: var(--patient-text);
+}
+
+.consent-item {
+  padding: 0.75rem 0;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.consent-item:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.consent-description {
+  display: block;
+  font-size: 0.8rem;
+  color: var(--patient-text-muted);
+  margin-top: 0.25rem;
+  line-height: 1.35;
+}
+
+/* Action Buttons */
+.patient-actions {
+  margin-top: 1.5rem;
+}
+
+.patient-btn-submit {
+  width: 100%;
+  min-height: 52px;
+  font-size: 1.1rem;
+  font-weight: 600;
+  background-color: var(--patient-primary);
+  color: white;
+  border: none;
+  border-radius: var(--patient-radius);
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.patient-btn-submit:hover:not(:disabled) {
+  background-color: var(--patient-primary-hover);
+}
+
+.patient-btn-submit:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.patient-btn-secondary {
+  width: 100%;
+  min-height: 48px;
+  font-size: 1rem;
+  font-weight: 600;
+  background: white;
+  border: 1px solid var(--patient-border);
+  color: var(--patient-text);
+  border-radius: var(--patient-radius);
+  cursor: pointer;
+}
+
+/* Intake & Review Cards */
+.patient-intake-card,
+.patient-review-card,
+.patient-done-card {
+  background: white;
+  border: 1px solid var(--patient-border);
+  border-radius: var(--patient-radius);
+  padding: 1.5rem;
+}
+
+.current-question-text {
+  font-size: 1.35rem;
+  font-weight: 600;
+  margin: 1rem 0;
+}
+
+.patient-done-card {
+  text-align: center;
+}
+
+.success-icon {
+  font-size: 3rem;
+  margin-bottom: 0.5rem;
+}
+
+.token-display-box {
+  background: #f1f5f9;
+  padding: 1rem;
+  border-radius: 8px;
+  font-size: 1.5rem;
+  font-weight: bold;
+  letter-spacing: 2px;
+  margin: 1rem 0;
+}
