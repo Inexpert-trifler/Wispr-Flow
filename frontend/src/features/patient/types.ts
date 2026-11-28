@@ -99,6 +99,21 @@ export interface SkipQuestionRequest {
   client_request_id: string;
 }
 
+export interface CorrectionRequest {
+  field_key: string;
+  value: string | null;
+  status: FieldStatus;
+  input_mode: 'voice' | 'text';
+  expected_revision: number;
+  client_request_id: string;
+}
+
+export interface UploadDocumentRequest {
+  file: File;
+  expected_revision: number;
+  idempotency_key: string;
+}
+
 export interface ApiError {
   code: string;
   message: string;

@@ -8,17 +8,21 @@ import {
   ClaimSessionRequest,
   SubmitAnswerRequest,
   SkipQuestionRequest,
+  CorrectionRequest,
+  UploadDocumentRequest,
   IntakeState,
+  Brief,
   ApiError,
   Language,
   Question,
   Field,
   Message,
+  DocumentMeta,
 } from './types';
 
 const API_BASE = '/api/v1';
-
 const FIXTURE_STORAGE_KEY = 'medibrief_patient_fixture_session';
+const FIXTURE_BRIEF_STORAGE_KEY = 'medibrief_patient_fixture_brief';
 
 export interface PatientClientOptions {
   forceFixtureMode?: boolean;
@@ -195,6 +199,10 @@ const URGENT_KEYWORDS = [
   'severe dizziness',
 ];
 
+const ALLOWED_MIME_TYPES = ['application/pdf', 'image/jpeg', 'image/png'];
+const MAX_DOC_SIZE = 10 * 1024 * 1024; // 10MB
+const MAX_DOC_COUNT = 3;
+
 export class PatientApiClient {
   private useFixture: boolean;
   private submittedRequestIds: Set<string> = new Set();
@@ -251,7 +259,6 @@ export class PatientApiClient {
       return await response.json();
     } catch (err: any) {
       if (err.name === 'TypeError' && err.message?.includes('fetch')) {
-        console.warn('[MediBrief Patient API] Backend not reachable. Falling back to Demo Fixture Mode.');
         this.useFixture = true;
         return this.simulateClaim(trimmedToken, request.language, request.voice_consent, request.staff_alert_consent);
       }
@@ -265,7 +272,6 @@ export class PatientApiClient {
       throw new Error('Response text cannot be empty.');
     }
 
-    // Guard against duplicate send
     if (this.submittedRequestIds.has(request.client_request_id)) {
       console.warn('Duplicate send ignored for client_request_id:', request.client_request_id);
     }
@@ -358,6 +364,124 @@ export class PatientApiClient {
       if (err.name === 'TypeError' && err.message?.includes('fetch')) {
         this.useFixture = true;
         return this.simulateUrgentAck(expectedRevision);
+      }
+      throw err;
+    }
+  }
+
+  /**
+   * Get draft consultation brief generated from completed intake
+   * GET /api/v1/patient/brief
+   */
+  async getBrief(): Promise<Brief> {
+    if (this.useFixture) {
+      return this.simulateGetBrief();
+    }
+
+    try {
+      const response = await fetch(`${API_BASE}/patient/brief`, {
+        method: 'GET',
+        credentials: 'same-origin',
+      });
+
+      if (!response.ok) {
+        const errorData: { error?: ApiError } = await response.json().catch(() => ({}));
+        const err = new Error(errorData.error?.message || `Failed to fetch brief (${response.status})`);
+        (err as any).code = errorData.error?.code || 'FETCH_BRIEF_FAILED';
+        (err as any).status = response.status;
+        throw err;
+      }
+
+      return await response.json();
+    } catch (err: any) {
+      if (err.name === 'TypeError' && err.message?.includes('fetch')) {
+        this.useFixture = true;
+        return this.simulateGetBrief();
+      }
+      throw err;
+    }
+  }
+
+  /**
+   * Submit field-level correction by voice or text
+   * POST /api/v1/patient/brief/corrections
+   */
+  async submitCorrection(request: CorrectionRequest): Promise<Brief> {
+    if (this.useFixture) {
+      return this.simulateCorrection(request);
+    }
+
+    try {
+      const response = await fetch(`${API_BASE}/patient/brief/corrections`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify(request),
+      });
+
+      if (!response.ok) {
+        const errorData: { error?: ApiError } = await response.json().catch(() => ({}));
+        const err = new Error(errorData.error?.message || `Correction failed with status ${response.status}`);
+        (err as any).code = errorData.error?.code || 'CORRECTION_FAILED';
+        (err as any).status = response.status;
+        throw err;
+      }
+
+      return await response.json();
+    } catch (err: any) {
+      if (err.name === 'TypeError' && err.message?.includes('fetch')) {
+        this.useFixture = true;
+        return this.simulateCorrection(request);
+      }
+      throw err;
+    }
+  }
+
+  /**
+   * Upload synthetic medical document (PDF, JPEG, PNG, max 10MB, max 3)
+   * POST /api/v1/patient/documents
+   */
+  async uploadDocument(request: UploadDocumentRequest): Promise<{ document: DocumentMeta; state: IntakeState }> {
+    // Client-side validations
+    if (request.file.size > MAX_DOC_SIZE) {
+      throw new Error(`File is too large (${(request.file.size / 1024 / 1024).toFixed(1)}MB). Maximum allowed size is 10MB.`);
+    }
+
+    if (!ALLOWED_MIME_TYPES.includes(request.file.type)) {
+      throw new Error(`Unsupported file type (${request.file.type || 'unknown'}). Please upload a PDF, JPEG, or PNG file.`);
+    }
+
+    if (this.useFixture) {
+      return this.simulateDocumentUpload(request);
+    }
+
+    try {
+      const formData = new FormData();
+      formData.append('file', request.file);
+      formData.append('expected_revision', String(request.expected_revision));
+
+      const response = await fetch(`${API_BASE}/patient/documents`, {
+        method: 'POST',
+        headers: {
+          'Idempotency-Key': request.idempotency_key,
+        },
+        credentials: 'same-origin',
+        body: formData,
+      });
+
+      if (!response.ok) {
+        const errorData: { error?: ApiError } = await response.json().catch(() => ({}));
+        const err = new Error(errorData.error?.message || `Upload failed with status ${response.status}`);
+        (err as any).code = errorData.error?.code || 'UPLOAD_FAILED';
+        (err as any).status = response.status;
+        throw err;
+      }
+
+      return await response.json();
+    } catch (err: any) {
+      if (err.name === 'TypeError' && err.message?.includes('fetch')) {
+        this.useFixture = true;
+        return this.simulateDocumentUpload(request);
       }
       throw err;
     }
@@ -460,9 +584,7 @@ export class PatientApiClient {
 
   private simulateAnswer(request: SubmitAnswerRequest): IntakeState {
     const current = this.loadFixtureSession();
-    if (!current) {
-      throw new Error('No active intake session.');
-    }
+    if (!current) throw new Error('No active intake session.');
 
     if (current.revision !== request.expected_revision) {
       const err = new Error('Stale revision. Please refresh current question.');
@@ -481,11 +603,9 @@ export class PatientApiClient {
       created_at: new Date().toISOString(),
     };
 
-    // Check for urgent symptoms in text
     const lowerText = request.text.toLowerCase();
     const isUrgent = URGENT_KEYWORDS.some((kw) => lowerText.includes(kw));
 
-    // Map answer to field
     const qList = CLINICAL_QUESTIONS[current.language] || CLINICAL_QUESTIONS['en-IN'];
     const currentQIndex = qList.findIndex((q) => q.id === request.question_id);
     const currentQ = qList[currentQIndex] || current.question;
@@ -503,7 +623,6 @@ export class PatientApiClient {
           excerpt: request.text.slice(0, 100),
         },
       };
-      // Replace existing field if present, or append
       const existingIdx = updatedFields.findIndex((f) => f.key === currentQ.field_key);
       if (existingIdx >= 0) {
         updatedFields[existingIdx] = newField;
@@ -588,6 +707,128 @@ export class PatientApiClient {
     return nextState;
   }
 
+  private simulateGetBrief(): Brief {
+    const current = this.loadFixtureSession();
+    const apptId = current ? current.appointment_id : 'demo-appt-default';
+    const fields = current ? current.fields : [];
+    const rev = current ? current.revision : 1;
+
+    // Build narrative summary from fields
+    const chief = fields.find((f) => f.key === 'chief_complaint')?.value || 'Not reported';
+    const duration = fields.find((f) => f.key === 'onset_duration')?.value || 'duration unknown';
+    const meds = fields.find((f) => f.key === 'medications');
+    const medsText = meds && meds.status === 'known' ? meds.value : 'No active medications reported or unknown';
+    const allergies = fields.find((f) => f.key === 'allergies');
+    const allergiesText = allergies && allergies.status === 'known' ? allergies.value : 'No known allergies reported';
+
+    const patient_summary = `Patient presents with chief complaint of "${chief}" with onset of ${duration}. Current medications: ${medsText}. Allergies: ${allergiesText}. All details are patient-reported pre-consultation notes for doctor review.`;
+
+    const allKeys = ['chief_complaint', 'onset_duration', 'severity', 'medical_history', 'medications', 'allergies'];
+    const missing_fields = allKeys.filter((k) => !fields.some((f) => f.key === k && f.status === 'known'));
+
+    const brief: Brief = {
+      appointment_id: apptId,
+      revision: rev,
+      fields,
+      patient_summary,
+      missing_fields,
+      confirmed_revision: null,
+      shared_revision: null,
+    };
+
+    this.saveFixtureBrief(brief);
+    return brief;
+  }
+
+  private simulateCorrection(request: CorrectionRequest): Brief {
+    const current = this.loadFixtureSession();
+    if (!current) throw new Error('No active intake session.');
+
+    if (current.revision !== request.expected_revision) {
+      const err = new Error('Stale revision. Please reload and confirm the current brief.');
+      (err as any).code = 'STALE_REVISION';
+      (err as any).status = 409;
+      throw err;
+    }
+
+    const msgId = 'msg-corr-' + Math.random().toString(36).substring(2, 7);
+    const newMsg: Message = {
+      id: msgId,
+      role: 'patient',
+      text: `Correction for ${request.field_key}: ${request.value ?? 'Unknown'}`,
+      question_id: null,
+      input_mode: request.input_mode,
+      created_at: new Date().toISOString(),
+    };
+
+    let updatedFields = [...current.fields];
+    const newField: Field = {
+      key: request.field_key,
+      value: request.value,
+      status: request.status,
+      source: 'patient_reported',
+      evidence: request.value
+        ? {
+            type: 'message',
+            id: msgId,
+            excerpt: request.value,
+          }
+        : null,
+    };
+
+    const existingIdx = updatedFields.findIndex((f) => f.key === request.field_key);
+    if (existingIdx >= 0) {
+      updatedFields[existingIdx] = newField;
+    } else {
+      updatedFields.push(newField);
+    }
+
+    const nextState: IntakeState = {
+      ...current,
+      revision: current.revision + 1,
+      fields: updatedFields,
+      messages: [...current.messages, newMsg],
+      status: 'DRAFT',
+    };
+
+    this.saveFixtureSession(nextState);
+    return this.simulateGetBrief();
+  }
+
+  private simulateDocumentUpload(request: UploadDocumentRequest): { document: DocumentMeta; state: IntakeState } {
+    const current = this.loadFixtureSession();
+    if (!current) throw new Error('No active intake session.');
+
+    if (current.documents.length >= MAX_DOC_COUNT) {
+      throw new Error(`Maximum of ${MAX_DOC_COUNT} documents allowed per appointment.`);
+    }
+
+    if (current.revision !== request.expected_revision) {
+      const err = new Error('Stale revision. Please refresh.');
+      (err as any).code = 'STALE_REVISION';
+      (err as any).status = 409;
+      throw err;
+    }
+
+    const docId = 'doc-' + Math.random().toString(36).substring(2, 8);
+    const newDoc: DocumentMeta = {
+      id: docId,
+      original_name: request.file.name,
+      mime_type: request.file.type || 'application/pdf',
+      size_bytes: request.file.size,
+      extraction_status: 'sample', // honestly labeled as sample demonstration
+    };
+
+    const nextState: IntakeState = {
+      ...current,
+      revision: current.revision + 1,
+      documents: [...current.documents, newDoc],
+    };
+
+    this.saveFixtureSession(nextState);
+    return { document: newDoc, state: nextState };
+  }
+
   private saveFixtureSession(state: IntakeState) {
     try {
       if (typeof window !== 'undefined' && window.sessionStorage) {
@@ -606,10 +847,19 @@ export class PatientApiClient {
     return null;
   }
 
+  private saveFixtureBrief(brief: Brief) {
+    try {
+      if (typeof window !== 'undefined' && window.sessionStorage) {
+        window.sessionStorage.setItem(FIXTURE_BRIEF_STORAGE_KEY, JSON.stringify(brief));
+      }
+    } catch {}
+  }
+
   private clearFixtureSession() {
     try {
       if (typeof window !== 'undefined' && window.sessionStorage) {
         window.sessionStorage.removeItem(FIXTURE_STORAGE_KEY);
+        window.sessionStorage.removeItem(FIXTURE_BRIEF_STORAGE_KEY);
       }
     } catch {}
   }

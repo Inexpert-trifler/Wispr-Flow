@@ -18,11 +18,13 @@ export type { ReviewScreenProps } from './ReviewScreen';
 export { DoneScreen } from './DoneScreen';
 export type { DoneScreenProps } from './DoneScreen';
 
-// Subcomponents
+// Subcomponents & Modals
 export { LanguageSelector } from './components/LanguageSelector';
 export { SyntheticNotice } from './components/SyntheticNotice';
 export { ConsentControls } from './components/ConsentControls';
 export { VoiceControls } from './components/VoiceControls';
+export { DocumentUploader } from './components/DocumentUploader';
+export { FieldCorrectionModal } from './components/FieldCorrectionModal';
 
 // Voice Hooks
 export { useSpeechRecognition } from './voice/useSpeechRecognition';
