@@ -7,6 +7,8 @@
 
 export * from './types';
 export * from './api';
+
+// Screens
 export { Onboarding } from './Onboarding';
 export type { OnboardingProps } from './Onboarding';
 export { IntakeScreen } from './IntakeScreen';
@@ -16,6 +18,12 @@ export type { ReviewScreenProps } from './ReviewScreen';
 export { DoneScreen } from './DoneScreen';
 export type { DoneScreenProps } from './DoneScreen';
 
+// Subcomponents
 export { LanguageSelector } from './components/LanguageSelector';
 export { SyntheticNotice } from './components/SyntheticNotice';
 export { ConsentControls } from './components/ConsentControls';
+export { VoiceControls } from './components/VoiceControls';
+
+// Voice Hooks
+export { useSpeechRecognition } from './voice/useSpeechRecognition';
+export { useSpeechSynthesis } from './voice/useSpeechSynthesis';

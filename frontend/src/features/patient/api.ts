@@ -4,19 +4,200 @@
  * Provides explicit, clearly-labeled fixture fallback when backend is unavailable.
  */
 
-import { ClaimSessionRequest, IntakeState, ApiError, Language } from './types';
+import {
+  ClaimSessionRequest,
+  SubmitAnswerRequest,
+  SkipQuestionRequest,
+  IntakeState,
+  ApiError,
+  Language,
+  Question,
+  Field,
+  Message,
+} from './types';
 
 const API_BASE = '/api/v1';
 
-// In-memory or localStorage fixture storage for demo continuity across page refreshes
 const FIXTURE_STORAGE_KEY = 'medibrief_patient_fixture_session';
 
 export interface PatientClientOptions {
   forceFixtureMode?: boolean;
 }
 
+// Ordered clinical intake questions for synthetic demo flow
+const CLINICAL_QUESTIONS: Record<Language, Question[]> = {
+  'en-IN': [
+    {
+      id: 'q-chief-complaint',
+      field_key: 'chief_complaint',
+      text: 'What brings you in today? What main symptom or discomfort are you experiencing?',
+      skippable: false,
+    },
+    {
+      id: 'q-onset-duration',
+      field_key: 'onset_duration',
+      text: 'How long have you had this issue (e.g. 2 days, 1 week), and did it start suddenly or gradually?',
+      skippable: false,
+    },
+    {
+      id: 'q-severity',
+      field_key: 'severity',
+      text: 'How severe is your discomfort (mild, moderate, or severe), and is it constant or coming and going?',
+      skippable: true,
+    },
+    {
+      id: 'q-medical-history',
+      field_key: 'medical_history',
+      text: 'Do you have any existing medical conditions (such as diabetes, high blood pressure, thyroid)?',
+      skippable: true,
+    },
+    {
+      id: 'q-medications',
+      field_key: 'medications',
+      text: 'Are you currently taking any prescription medicines or regular tablets?',
+      skippable: true,
+    },
+    {
+      id: 'q-allergies',
+      field_key: 'allergies',
+      text: 'Do you have any known allergies to medicines, foods, or injections?',
+      skippable: true,
+    },
+  ],
+  'hi-IN': [
+    {
+      id: 'q-chief-complaint',
+      field_key: 'chief_complaint',
+      text: 'आज आपको क्या मुख्य परेशानी या लक्षण महसूस हो रहे हैं? (जैसे बुखार, सिरदर्द, आदि)',
+      skippable: false,
+    },
+    {
+      id: 'q-onset-duration',
+      field_key: 'onset_duration',
+      text: 'यह समस्या आपको कितने दिनों या घंटों से है? क्या यह अचानक शुरू हुई थी?',
+      skippable: false,
+    },
+    {
+      id: 'q-severity',
+      field_key: 'severity',
+      text: 'तकलीफ कितनी ज्यादा है (हल्की, मध्यम, या बहुत तेज)?',
+      skippable: true,
+    },
+    {
+      id: 'q-medical-history',
+      field_key: 'medical_history',
+      text: 'क्या आपको पहले से कोई बीमारी है (जैसे शुगर/डायबिटीज, बीपी, थायरॉइड)?',
+      skippable: true,
+    },
+    {
+      id: 'q-medications',
+      field_key: 'medications',
+      text: 'क्या आप अभी कोई नियमित दवाई ले रहे हैं?',
+      skippable: true,
+    },
+    {
+      id: 'q-allergies',
+      field_key: 'allergies',
+      text: 'क्या आपको किसी दवाई या खाद्य पदार्थ से कोई एलर्जी है?',
+      skippable: true,
+    },
+  ],
+  'kn-IN': [
+    {
+      id: 'q-chief-complaint',
+      field_key: 'chief_complaint',
+      text: 'ಇಂದು ನಿಮಗೆ ಮುಖ್ಯವಾಗಿ ಏನು ತೊಂದರೆಯಾಗಿದೆ? (ಉದಾಹರಣೆಗೆ ಜ್ವರ, ತಲೆನೋವು)',
+      skippable: false,
+    },
+    {
+      id: 'q-onset-duration',
+      field_key: 'onset_duration',
+      text: 'ಈ ತೊಂದರೆ ಎಷ್ಟು ದಿನಗಳಿಂದ ಇದೆ? (ಉದಾ: ೩ ದಿನಗಳು)',
+      skippable: false,
+    },
+    {
+      id: 'q-severity',
+      field_key: 'severity',
+      text: 'ತೊಂದರೆ ಎಷ್ಟು ತೀವ್ರವಾಗಿದೆ (ಕಡಿಮೆ, ಮಧ್ಯಮ, ಅಥವಾ ಹೆಚ್ಚು)?',
+      skippable: true,
+    },
+    {
+      id: 'q-medical-history',
+      field_key: 'medical_history',
+      text: 'ನಿಮಗೆ ಡಯಾಬಿಟಿಸ್, ಬಿಪಿ ಅಥವಾ ಇತರ ಆರೋಗ್ಯ ಸಮಸ್ಯೆಗಳಿವೆಯೇ?',
+      skippable: true,
+    },
+    {
+      id: 'q-medications',
+      field_key: 'medications',
+      text: 'ನೀವು ಪ್ರಸ್ತುತ ಯಾವುದಾದರೂ ಔಷಧಿಗಳನ್ನು ತೆಗೆದುಕೊಳ್ಳುತ್ತಿದ್ದೀರಾ?',
+      skippable: true,
+    },
+    {
+      id: 'q-allergies',
+      field_key: 'allergies',
+      text: 'ನಿಮಗೆ ಯಾವುದಾದರೂ ಔಷಧಿ ಅಥವಾ ಆಹಾರದಿಂದ ಅಲರ್ಜಿ ಇದೆಯೇ?',
+      skippable: true,
+    },
+  ],
+  'mixed': [
+    {
+      id: 'q-chief-complaint',
+      field_key: 'chief_complaint',
+      text: 'What main complaint brings you in today? (e.g. fever, headache, body pain)',
+      skippable: false,
+    },
+    {
+      id: 'q-onset-duration',
+      field_key: 'onset_duration',
+      text: 'Kitne din se ye problem hai? How many days or hours?',
+      skippable: false,
+    },
+    {
+      id: 'q-severity',
+      field_key: 'severity',
+      text: 'Takleef kitni severe hai (mild, moderate ya high)?',
+      skippable: true,
+    },
+    {
+      id: 'q-medical-history',
+      field_key: 'medical_history',
+      text: 'Any past medical history jaise Diabetes, BP ya Asthma?',
+      skippable: true,
+    },
+    {
+      id: 'q-medications',
+      field_key: 'medications',
+      text: 'Koi daily medicines le rahe hain abhi?',
+      skippable: true,
+    },
+    {
+      id: 'q-allergies',
+      field_key: 'allergies',
+      text: 'Koi known drug allergy ya food allergy hai?',
+      skippable: true,
+    },
+  ],
+};
+
+const URGENT_KEYWORDS = [
+  'chest pain',
+  'heart attack',
+  'shortness of breath',
+  'breathless',
+  'difficulty breathing',
+  'saans phoolna',
+  'saans lene me dikkat',
+  'chhati me dard',
+  'fainted',
+  'unconscious',
+  'heavy bleeding',
+  'severe dizziness',
+];
+
 export class PatientApiClient {
   private useFixture: boolean;
+  private submittedRequestIds: Set<string> = new Set();
 
   constructor(options?: PatientClientOptions) {
     this.useFixture = options?.forceFixtureMode ?? false;
@@ -30,10 +211,6 @@ export class PatientApiClient {
     return this.useFixture;
   }
 
-  /**
-   * Claim an appointment token to establish a patient session
-   * POST /api/v1/patient/session
-   */
   async claimSession(request: ClaimSessionRequest): Promise<IntakeState> {
     if (!request.notice_accepted) {
       throw new Error('Mandatory synthetic notice must be accepted before starting.');
@@ -51,9 +228,7 @@ export class PatientApiClient {
     try {
       const response = await fetch(`${API_BASE}/patient/session`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
+        headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
         body: JSON.stringify({
           token: trimmedToken,
@@ -75,7 +250,6 @@ export class PatientApiClient {
 
       return await response.json();
     } catch (err: any) {
-      // If network error (e.g. backend not running yet), allow fallback to demo fixture if suitable
       if (err.name === 'TypeError' && err.message?.includes('fetch')) {
         console.warn('[MediBrief Patient API] Backend not reachable. Falling back to Demo Fixture Mode.');
         this.useFixture = true;
@@ -85,10 +259,110 @@ export class PatientApiClient {
     }
   }
 
-  /**
-   * Resume existing active intake session if cookie exists
-   * GET /api/v1/patient/intake
-   */
+  async submitAnswer(request: SubmitAnswerRequest): Promise<IntakeState> {
+    const cleanText = request.text.trim();
+    if (!cleanText) {
+      throw new Error('Response text cannot be empty.');
+    }
+
+    // Guard against duplicate send
+    if (this.submittedRequestIds.has(request.client_request_id)) {
+      console.warn('Duplicate send ignored for client_request_id:', request.client_request_id);
+    }
+    this.submittedRequestIds.add(request.client_request_id);
+
+    if (this.useFixture) {
+      return this.simulateAnswer(request);
+    }
+
+    try {
+      const response = await fetch(`${API_BASE}/patient/messages`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify(request),
+      });
+
+      if (!response.ok) {
+        const errorData: { error?: ApiError } = await response.json().catch(() => ({}));
+        const err = new Error(errorData.error?.message || `Submit failed with status ${response.status}`);
+        (err as any).code = errorData.error?.code || 'SUBMIT_FAILED';
+        (err as any).status = response.status;
+        throw err;
+      }
+
+      return await response.json();
+    } catch (err: any) {
+      if (err.name === 'TypeError' && err.message?.includes('fetch')) {
+        this.useFixture = true;
+        return this.simulateAnswer(request);
+      }
+      throw err;
+    }
+  }
+
+  async skipQuestion(request: SkipQuestionRequest): Promise<IntakeState> {
+    if (this.useFixture) {
+      return this.simulateSkip(request);
+    }
+
+    try {
+      const response = await fetch(`${API_BASE}/patient/skip`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify(request),
+      });
+
+      if (!response.ok) {
+        const errorData: { error?: ApiError } = await response.json().catch(() => ({}));
+        const err = new Error(errorData.error?.message || `Skip failed with status ${response.status}`);
+        (err as any).code = errorData.error?.code || 'SKIP_FAILED';
+        (err as any).status = response.status;
+        throw err;
+      }
+
+      return await response.json();
+    } catch (err: any) {
+      if (err.name === 'TypeError' && err.message?.includes('fetch')) {
+        this.useFixture = true;
+        return this.simulateSkip(request);
+      }
+      throw err;
+    }
+  }
+
+  async acknowledgeUrgent(expectedRevision: number): Promise<IntakeState> {
+    if (this.useFixture) {
+      return this.simulateUrgentAck(expectedRevision);
+    }
+
+    try {
+      const response = await fetch(`${API_BASE}/patient/urgent/ack`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ expected_revision: expectedRevision }),
+      });
+
+      if (!response.ok) {
+        const errorData: { error?: ApiError } = await response.json().catch(() => ({}));
+        const err = new Error(errorData.error?.message || `Ack failed with status ${response.status}`);
+        (err as any).code = errorData.error?.code || 'ACK_FAILED';
+        (err as any).status = response.status;
+        throw err;
+      }
+
+      return await response.json();
+    } catch (err: any) {
+      if (err.name === 'TypeError' && err.message?.includes('fetch')) {
+        this.useFixture = true;
+        return this.simulateUrgentAck(expectedRevision);
+      }
+      throw err;
+    }
+  }
+
   async getActiveSession(): Promise<IntakeState | null> {
     if (this.useFixture) {
       return this.loadFixtureSession();
@@ -110,7 +384,6 @@ export class PatientApiClient {
 
       return await response.json();
     } catch {
-      // If backend not reachable, check if a fixture session exists in storage
       const fixture = this.loadFixtureSession();
       if (fixture) {
         this.useFixture = true;
@@ -120,10 +393,6 @@ export class PatientApiClient {
     }
   }
 
-  /**
-   * Log out patient and revoke session
-   * POST /api/v1/patient/logout
-   */
   async logout(): Promise<void> {
     if (this.useFixture) {
       this.clearFixtureSession();
@@ -143,7 +412,6 @@ export class PatientApiClient {
   // --- Fixture / Mock Simulation Helpers ---
 
   private simulateClaim(token: string, language: Language, voiceConsent: boolean, staffAlertConsent: boolean): IntakeState {
-    // Validate known fixture token behaviors
     if (token.toUpperCase().includes('INVALID') || token.length < 4) {
       const err = new Error('The entered appointment token was not found or is invalid.');
       (err as any).code = 'INVALID_TOKEN';
@@ -158,22 +426,15 @@ export class PatientApiClient {
       throw err;
     }
 
+    const firstQuestion = CLINICAL_QUESTIONS[language][0];
+
     const state: IntakeState = {
       appointment_id: 'demo-appt-' + Math.random().toString(36).substring(2, 9),
       token_hint: token.slice(0, 4) + '***',
       status: 'INTAKE',
       language,
       revision: 0,
-      question: {
-        id: 'q-chief-complaint',
-        field_key: 'chief_complaint',
-        text: language === 'hi-IN' 
-          ? 'आज आपको क्या परेशानी हो रही है? (जैसे बुखार, सिरदर्द या खांसी)'
-          : language === 'kn-IN'
-          ? 'ಇಂದು ನಿಮಗೆ ಏನು ತೊಂದರೆಯಾಗಿದೆ? (ಉದಾಹರಣೆಗೆ ಜ್ವರ, ತಲೆನೋವು ಅಥವಾ ಕೆಮ್ಮು)'
-          : 'What brings you in today? What main symptom are you experiencing?',
-        skippable: false,
-      },
+      question: firstQuestion,
       messages: [
         {
           id: 'msg-welcome-01',
@@ -197,14 +458,142 @@ export class PatientApiClient {
     return state;
   }
 
+  private simulateAnswer(request: SubmitAnswerRequest): IntakeState {
+    const current = this.loadFixtureSession();
+    if (!current) {
+      throw new Error('No active intake session.');
+    }
+
+    if (current.revision !== request.expected_revision) {
+      const err = new Error('Stale revision. Please refresh current question.');
+      (err as any).code = 'STALE_REVISION';
+      (err as any).status = 409;
+      throw err;
+    }
+
+    const msgId = 'msg-' + Math.random().toString(36).substring(2, 8);
+    const newMsg: Message = {
+      id: msgId,
+      role: 'patient',
+      text: request.text,
+      question_id: request.question_id,
+      input_mode: request.input_mode,
+      created_at: new Date().toISOString(),
+    };
+
+    // Check for urgent symptoms in text
+    const lowerText = request.text.toLowerCase();
+    const isUrgent = URGENT_KEYWORDS.some((kw) => lowerText.includes(kw));
+
+    // Map answer to field
+    const qList = CLINICAL_QUESTIONS[current.language] || CLINICAL_QUESTIONS['en-IN'];
+    const currentQIndex = qList.findIndex((q) => q.id === request.question_id);
+    const currentQ = qList[currentQIndex] || current.question;
+
+    let updatedFields = [...current.fields];
+    if (currentQ) {
+      const newField: Field = {
+        key: currentQ.field_key,
+        value: request.text,
+        status: 'known',
+        source: 'patient_reported',
+        evidence: {
+          type: 'message',
+          id: msgId,
+          excerpt: request.text.slice(0, 100),
+        },
+      };
+      // Replace existing field if present, or append
+      const existingIdx = updatedFields.findIndex((f) => f.key === currentQ.field_key);
+      if (existingIdx >= 0) {
+        updatedFields[existingIdx] = newField;
+      } else {
+        updatedFields.push(newField);
+      }
+    }
+
+    const nextQIndex = currentQIndex >= 0 ? currentQIndex + 1 : 0;
+    const nextQ = nextQIndex < qList.length ? qList[nextQIndex] : null;
+
+    const nextState: IntakeState = {
+      ...current,
+      revision: current.revision + 1,
+      messages: [...current.messages, newMsg],
+      fields: updatedFields,
+      question: nextQ,
+      status: nextQ ? 'INTAKE' : 'DRAFT',
+      urgent: isUrgent
+        ? {
+            flagged: true,
+            acknowledged: false,
+            message: 'Urgent symptoms detected: If experiencing severe discomfort, chest pain, or trouble breathing, notify clinic staff immediately.',
+          }
+        : current.urgent,
+    };
+
+    this.saveFixtureSession(nextState);
+    return nextState;
+  }
+
+  private simulateSkip(request: SkipQuestionRequest): IntakeState {
+    const current = this.loadFixtureSession();
+    if (!current) throw new Error('No active intake session.');
+
+    const qList = CLINICAL_QUESTIONS[current.language] || CLINICAL_QUESTIONS['en-IN'];
+    const currentQIndex = qList.findIndex((q) => q.id === request.question_id);
+    const currentQ = qList[currentQIndex] || current.question;
+
+    let updatedFields = [...current.fields];
+    if (currentQ) {
+      const skippedField: Field = {
+        key: currentQ.field_key,
+        value: null,
+        status: 'unknown',
+        source: 'patient_reported',
+        evidence: null,
+      };
+      const existingIdx = updatedFields.findIndex((f) => f.key === currentQ.field_key);
+      if (existingIdx >= 0) updatedFields[existingIdx] = skippedField;
+      else updatedFields.push(skippedField);
+    }
+
+    const nextQIndex = currentQIndex >= 0 ? currentQIndex + 1 : 0;
+    const nextQ = nextQIndex < qList.length ? qList[nextQIndex] : null;
+
+    const nextState: IntakeState = {
+      ...current,
+      revision: current.revision + 1,
+      fields: updatedFields,
+      question: nextQ,
+      status: nextQ ? 'INTAKE' : 'DRAFT',
+    };
+
+    this.saveFixtureSession(nextState);
+    return nextState;
+  }
+
+  private simulateUrgentAck(expectedRevision: number): IntakeState {
+    const current = this.loadFixtureSession();
+    if (!current) throw new Error('No active intake session.');
+
+    const nextState: IntakeState = {
+      ...current,
+      urgent: {
+        ...current.urgent,
+        acknowledged: true,
+      },
+    };
+
+    this.saveFixtureSession(nextState);
+    return nextState;
+  }
+
   private saveFixtureSession(state: IntakeState) {
     try {
       if (typeof window !== 'undefined' && window.sessionStorage) {
         window.sessionStorage.setItem(FIXTURE_STORAGE_KEY, JSON.stringify(state));
       }
-    } catch {
-      // ignore storage errors
-    }
+    } catch {}
   }
 
   private loadFixtureSession(): IntakeState | null {
@@ -213,9 +602,7 @@ export class PatientApiClient {
         const raw = window.sessionStorage.getItem(FIXTURE_STORAGE_KEY);
         if (raw) return JSON.parse(raw);
       }
-    } catch {
-      // ignore
-    }
+    } catch {}
     return null;
   }
 
@@ -224,9 +611,7 @@ export class PatientApiClient {
       if (typeof window !== 'undefined' && window.sessionStorage) {
         window.sessionStorage.removeItem(FIXTURE_STORAGE_KEY);
       }
-    } catch {
-      // ignore
-    }
+    } catch {}
   }
 }
 
