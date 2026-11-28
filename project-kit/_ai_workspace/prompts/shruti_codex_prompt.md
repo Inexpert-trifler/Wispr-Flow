@@ -1,0 +1,2 @@
+# Shruti / Codex | Start guide
+Do not paste this whole folder. First paste prompts/01_CONTEXT_LOCK.md, then shruti_codex/02_ROLE_PLAN.md. Open each numbered task folder only when unblocked. Each contains four distinct prompts; paste them separately and review each response. Read 21_PROMPT_WORKFLOW.md and assignments/shruti.md. Branch: feat/shruti-doctor-integration. Role: Shared platform, doctor dashboard and integration.

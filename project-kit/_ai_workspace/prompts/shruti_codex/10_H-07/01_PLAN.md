@@ -1,0 +1,4 @@
+# H-07 | Shruti / Codex | 01 Plan only
+Role: Shared platform, doctor dashboard and integration. Task: H-07. Dependency gate: H-05/H-06 complete, release checklist and team signoff; manual submit only. Read the current assignment, 09_AI_CODING_RULES.md, 21_PROMPT_WORKFLOW.md and latest approved contracts. Verify actual paths; no other owner edits, no invented APIs, no real patient data, no diagnosis/prescription.
+Task scope: Team signoff and manual submit before deadline; optional HTTPS live link only if working. Keep repo public for required period; archive coordination docs privately.
+Inspect current branch, base SHA, git status, actual files and dependency evidence read-only. If blocked, state exactly why and stop. Otherwise list the smallest proposed changes, owned paths, acceptance checks and actual test commands. Separate fixture vs live checks. Do not modify files, install dependencies, commit or proceed. Wait for implementation authorization.

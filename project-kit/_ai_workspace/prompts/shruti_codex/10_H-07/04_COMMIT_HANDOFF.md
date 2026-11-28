@@ -1,0 +1,4 @@
+# H-07 | Shruti / Codex | 04 Git and handoff
+Role: Shared platform, doctor dashboard and integration. Task: H-07. Dependency gate: H-05/H-06 complete, release checklist and team signoff; manual submit only. Read the current assignment, 09_AI_CODING_RULES.md, 21_PROMPT_WORKFLOW.md and latest approved contracts. Verify actual paths; no other owner edits, no invented APIs, no real patient data, no diagnosis/prescription.
+Do not submit or create a commit merely for signoff. Present final SHA, approved links, deck checks and team signoff status. A human submits once; record confirmation only after it is supplied.
+Report actual branch, base SHA, commit SHA if created, PR URL if created, tests, acceptance evidence, changed paths, blockers and next eligible task using SHARED_HANDOFF_TEMPLATE.md. Mark IN_REVIEW (or BLOCKED); DONE only after human-approved merge and acceptance evidence. Never stage _ai_workspace, secrets or patient data. Stop; do not execute the next prompt.

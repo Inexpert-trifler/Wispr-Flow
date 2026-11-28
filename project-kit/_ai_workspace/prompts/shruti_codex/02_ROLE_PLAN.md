@@ -1,0 +1,3 @@
+# Prompt 02 | Shruti / Codex
+Use the approved context lock from Prompt 01, my assignment and the current repository. Read-only B-00 repository audit: report actual tree, branch/SHA, dependencies, existing features and evidence; compare architecture with actual code. Propose shared scaffold, routes, client/types, fixtures, contract, file ownership, Docker and bootstrap PR. List D-001–D-007 requiring team ratification. Do not modify files; obtain team approval before bootstrap implementation.
+Return planned task order, dependencies, owned/forbidden paths, verification criteria and blockers. Stop after the plan; no code, installs, branches or commits.

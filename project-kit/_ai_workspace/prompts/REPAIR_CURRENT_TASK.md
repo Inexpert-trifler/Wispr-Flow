@@ -1,0 +1,2 @@
+# Repair only the current task
+Task [ID], failed verification [paste sanitized evidence], approved paths [fill]. Inspect the failure and relevant diff. Propose the smallest fix within current scope; if approved by my instruction here and within owned paths, apply it without unrelated edits. If shared contract, dependency, safety or ownership changes are needed, stop BLOCKED. Rerun the failed checks and any directly affected tests, report actual results and append build log. No commit/push/merge or next task. Return to 03_VERIFY.md for full task verification.

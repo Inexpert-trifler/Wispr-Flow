@@ -1,0 +1,4 @@
+# L-07 | Lakshya / Gemini | 01 Plan only
+Role: Backend, intake and security. Task: L-07. Dependency gate: P1 only after P0 green and explicit approval. Read the current assignment, 09_AI_CODING_RULES.md, 21_PROMPT_WORKFLOW.md and latest approved contracts. Verify actual paths; no other owner edits, no invented APIs, no real patient data, no diagnosis/prescription.
+Task scope: stretch only: optional OCR or provider adapter with timeout/schema/evidence validation and no-key fallback, only if P0 green.
+Inspect current branch, base SHA, git status, actual files and dependency evidence read-only. If blocked, state exactly why and stop. Otherwise list the smallest proposed changes, owned paths, acceptance checks and actual test commands. Separate fixture vs live checks. Do not modify files, install dependencies, commit or proceed. Wait for implementation authorization.

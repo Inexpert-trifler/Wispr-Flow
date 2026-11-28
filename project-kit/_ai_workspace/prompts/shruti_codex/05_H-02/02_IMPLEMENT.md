@@ -1,0 +1,5 @@
+# H-02 | Shruti / Codex | 02 Implement approved plan
+Role: Shared platform, doctor dashboard and integration. Task: H-02. Dependency gate: B-00 merged; L-01/02 for live tests; frozen fixtures otherwise. Read the current assignment, 09_AI_CODING_RULES.md, 21_PROMPT_WORKFLOW.md and latest approved contracts. Verify actual paths; no other owner edits, no invented APIs, no real patient data, no diagnosis/prescription.
+I authorize only the reviewed plan for this task. Recheck branch, dependencies and dirty files. If the plan is missing or stale, stop and ask for the plan. 
+Implement only: Doctor queue: implement staff login/logout, queue token/status, issue token/QR-compatible link, copy token, polling and error/empty states. Pre-share no patient content; alert badge only allowed flag. Against fixtures until L-01/02 complete.
+Reuse agreed contracts and existing code. Do not make out-of-scope changes or silently fix shared files. Mark fixture behavior explicitly. Return changed paths, diff summary, unresolved issues and checks needed. Do not commit, push, merge or start the next task. Stop.

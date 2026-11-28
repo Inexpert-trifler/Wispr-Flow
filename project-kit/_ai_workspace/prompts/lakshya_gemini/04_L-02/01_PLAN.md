@@ -1,0 +1,4 @@
+# L-02 | Lakshya / Gemini | 01 Plan only
+Role: Backend, intake and security. Task: L-02. Dependency gate: L-01. Read the current assignment, 09_AI_CODING_RULES.md, 21_PROMPT_WORKFLOW.md and latest approved contracts. Verify actual paths; no other owner edits, no invented APIs, no real patient data, no diagnosis/prescription.
+Task scope: Authorization and state: patient appointment scope; staff-only guard, cookie separation, Origin/CSRF, rate limits, state transitions, minimal audit; error envelope. Test missing/expired role, cross-appointment reads, enumeration, forbidden before share. Depends L-01.
+Inspect current branch, base SHA, git status, actual files and dependency evidence read-only. If blocked, state exactly why and stop. Otherwise list the smallest proposed changes, owned paths, acceptance checks and actual test commands. Separate fixture vs live checks. Do not modify files, install dependencies, commit or proceed. Wait for implementation authorization.

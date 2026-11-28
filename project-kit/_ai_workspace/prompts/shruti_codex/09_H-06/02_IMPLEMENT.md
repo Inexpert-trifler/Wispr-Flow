@@ -1,0 +1,5 @@
+# H-06 | Shruti / Codex | 02 Implement approved plan
+Role: Shared platform, doctor dashboard and integration. Task: H-06. Dependency gate: H-05 evidence before final claims; draft only if not yet verified. Read the current assignment, 09_AI_CODING_RULES.md, 21_PROMPT_WORKFLOW.md and latest approved contracts. Verify actual paths; no other owner edits, no invented APIs, no real patient data, no diagnosis/prescription.
+I authorize only the reviewed plan for this task. Recheck branch, dependencies and dirty files. If the plan is missing or stale, stop and ask for the plan. 
+Implement only: Submission material: update public README to actual commands/limitations; pitch deck selectable text <=30 pages/10MB (not internal master PDF); sourced problem, market, dependencies/cost, GTM; demo video <=3 min public/unlisted; verify repo public.
+Reuse agreed contracts and existing code. Do not make out-of-scope changes or silently fix shared files. Mark fixture behavior explicitly. Return changed paths, diff summary, unresolved issues and checks needed. Do not commit, push, merge or start the next task. Stop.

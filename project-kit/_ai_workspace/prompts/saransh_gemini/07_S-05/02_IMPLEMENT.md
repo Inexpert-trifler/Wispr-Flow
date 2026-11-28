@@ -1,0 +1,5 @@
+# S-05 | Saransh / Gemini | 02 Implement approved plan
+Role: Patient experience and voice. Task: S-05. Dependency gate: S-01..04 and H-04 live integration. Read the current assignment, 09_AI_CODING_RULES.md, 21_PROMPT_WORKFLOW.md and latest approved contracts. Verify actual paths; no other owner edits, no invented APIs, no real patient data, no diagnosis/prescription.
+I authorize only the reviewed plan for this task. Recheck branch, dependencies and dirty files. If the plan is missing or stale, stop and ask for the plan. 
+Implement only: Tests and handoff: test patient happy/error paths with frozen fixtures then real backend; report actual browser/language coverage, capture synthetic demo steps, review doctor UI PR for accessibility. Deliver test evidence and PR.
+Reuse agreed contracts and existing code. Do not make out-of-scope changes or silently fix shared files. Mark fixture behavior explicitly. Return changed paths, diff summary, unresolved issues and checks needed. Do not commit, push, merge or start the next task. Stop.

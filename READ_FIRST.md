@@ -1,0 +1,2 @@
+# MediBrief AI | Updated complete kit v1.1
+Open project-kit/START_HERE.md first. PDFs are in pdfs/. Copy project-kit/_ai_workspace privately into your repository; merge ignore rules. The master prompt is now context-only. Each role has its own 02_ROLE_PLAN and numbered task folders with four separately pasteable prompts. Do not run everything at once. All 21 original task IDs are covered; no application code has been modified or verified.

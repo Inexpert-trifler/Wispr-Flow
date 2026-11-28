@@ -1,0 +1,2 @@
+# Resume context | read-only
+I am [developer], using [agent]. Latest docs: [version]; branch/base SHA: [fill]; task and phase: [fill]; dependency PRs/merge SHA: [fill]. Latest handoff: [paste sanitized handoff]. Read actual repo, approved contract, latest _ai_workspace and my assignment. Verify previous work against files and Git; distinguish verified, unverified and blocked. Report what changed since the supplied SHA and which exact prompt is next. Do not edit, install, commit or start a new task. Stop for my approval.

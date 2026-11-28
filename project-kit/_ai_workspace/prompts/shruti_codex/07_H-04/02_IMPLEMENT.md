@@ -1,0 +1,5 @@
+# H-04 | Shruti / Codex | 02 Implement approved plan
+Role: Shared platform, doctor dashboard and integration. Task: H-04. Dependency gate: B-00 and incremental S-01..04/L-01..05 modules ready; do not wait for S-05/L-06 final checks. Read the current assignment, 09_AI_CODING_RULES.md, 21_PROMPT_WORKFLOW.md and latest approved contracts. Verify actual paths; no other owner edits, no invented APIs, no real patient data, no diagnosis/prescription.
+I authorize only the reviewed plan for this task. Recheck branch, dependencies and dirty files. If the plan is missing or stale, stop and ask for the plan. 
+Implement only: Shared integration: wire patient exports to agreed routes, shared API client uses cookies, consistent errors, fixture mode clearly labeled; actual endpoint integration with both owners. Review PRs, sync main, maintain board and decisions.
+Reuse agreed contracts and existing code. Do not make out-of-scope changes or silently fix shared files. Mark fixture behavior explicitly. Return changed paths, diff summary, unresolved issues and checks needed. Do not commit, push, merge or start the next task. Stop.
