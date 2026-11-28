@@ -10,6 +10,9 @@ import {
   SkipQuestionRequest,
   CorrectionRequest,
   UploadDocumentRequest,
+  ShareBriefRequest,
+  ShareBriefResponse,
+  WithdrawBriefResponse,
   IntakeState,
   Brief,
   ApiError,
@@ -23,12 +26,12 @@ import {
 const API_BASE = '/api/v1';
 const FIXTURE_STORAGE_KEY = 'medibrief_patient_fixture_session';
 const FIXTURE_BRIEF_STORAGE_KEY = 'medibrief_patient_fixture_brief';
+const FIXTURE_IDEMPOTENCY_KEY = 'medibrief_patient_idempotency_cache';
 
 export interface PatientClientOptions {
   forceFixtureMode?: boolean;
 }
 
-// Ordered clinical intake questions for synthetic demo flow
 const CLINICAL_QUESTIONS: Record<Language, Question[]> = {
   'en-IN': [
     {
@@ -369,10 +372,6 @@ export class PatientApiClient {
     }
   }
 
-  /**
-   * Get draft consultation brief generated from completed intake
-   * GET /api/v1/patient/brief
-   */
   async getBrief(): Promise<Brief> {
     if (this.useFixture) {
       return this.simulateGetBrief();
@@ -402,10 +401,6 @@ export class PatientApiClient {
     }
   }
 
-  /**
-   * Submit field-level correction by voice or text
-   * POST /api/v1/patient/brief/corrections
-   */
   async submitCorrection(request: CorrectionRequest): Promise<Brief> {
     if (this.useFixture) {
       return this.simulateCorrection(request);
@@ -437,12 +432,7 @@ export class PatientApiClient {
     }
   }
 
-  /**
-   * Upload synthetic medical document (PDF, JPEG, PNG, max 10MB, max 3)
-   * POST /api/v1/patient/documents
-   */
   async uploadDocument(request: UploadDocumentRequest): Promise<{ document: DocumentMeta; state: IntakeState }> {
-    // Client-side validations
     if (request.file.size > MAX_DOC_SIZE) {
       throw new Error(`File is too large (${(request.file.size / 1024 / 1024).toFixed(1)}MB). Maximum allowed size is 10MB.`);
     }
@@ -462,9 +452,7 @@ export class PatientApiClient {
 
       const response = await fetch(`${API_BASE}/patient/documents`, {
         method: 'POST',
-        headers: {
-          'Idempotency-Key': request.idempotency_key,
-        },
+        headers: { 'Idempotency-Key': request.idempotency_key },
         credentials: 'same-origin',
         body: formData,
       });
@@ -482,6 +470,119 @@ export class PatientApiClient {
       if (err.name === 'TypeError' && err.message?.includes('fetch')) {
         this.useFixture = true;
         return this.simulateDocumentUpload(request);
+      }
+      throw err;
+    }
+  }
+
+  /**
+   * Confirm current draft brief revision
+   * POST /api/v1/patient/brief/confirm
+   */
+  async confirmBrief(revision: number): Promise<Brief> {
+    if (this.useFixture) {
+      return this.simulateConfirmBrief(revision);
+    }
+
+    try {
+      const response = await fetch(`${API_BASE}/patient/brief/confirm`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ revision }),
+      });
+
+      if (!response.ok) {
+        const errorData: { error?: ApiError } = await response.json().catch(() => ({}));
+        const err = new Error(errorData.error?.message || `Confirmation failed (${response.status})`);
+        (err as any).code = errorData.error?.code || 'CONFIRM_FAILED';
+        (err as any).status = response.status;
+        throw err;
+      }
+
+      return await response.json();
+    } catch (err: any) {
+      if (err.name === 'TypeError' && err.message?.includes('fetch')) {
+        this.useFixture = true;
+        return this.simulateConfirmBrief(revision);
+      }
+      throw err;
+    }
+  }
+
+  /**
+   * Consent and share confirmed brief with attending doctor
+   * POST /api/v1/patient/brief/share
+   */
+  async shareBrief(request: ShareBriefRequest): Promise<ShareBriefResponse> {
+    if (!request.consent) {
+      throw new Error('Explicit patient consent is required to share brief with the doctor.');
+    }
+
+    if (this.useFixture) {
+      return this.simulateShareBrief(request);
+    }
+
+    try {
+      const response = await fetch(`${API_BASE}/patient/brief/share`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Idempotency-Key': request.idempotency_key,
+        },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          revision: request.revision,
+          consent: true,
+        }),
+      });
+
+      if (!response.ok) {
+        const errorData: { error?: ApiError } = await response.json().catch(() => ({}));
+        const err = new Error(errorData.error?.message || `Sharing failed with status ${response.status}`);
+        (err as any).code = errorData.error?.code || 'SHARE_FAILED';
+        (err as any).status = response.status;
+        throw err;
+      }
+
+      return await response.json();
+    } catch (err: any) {
+      if (err.name === 'TypeError' && err.message?.includes('fetch')) {
+        this.useFixture = true;
+        return this.simulateShareBrief(request);
+      }
+      throw err;
+    }
+  }
+
+  /**
+   * Withdraw shared brief before doctor verification
+   * POST /api/v1/patient/brief/withdraw
+   */
+  async withdrawBrief(): Promise<WithdrawBriefResponse> {
+    if (this.useFixture) {
+      return this.simulateWithdrawBrief();
+    }
+
+    try {
+      const response = await fetch(`${API_BASE}/patient/brief/withdraw`, {
+        method: 'POST',
+        credentials: 'same-origin',
+      });
+
+      if (!response.ok) {
+        const errorData: { error?: ApiError } = await response.json().catch(() => ({}));
+        const err = new Error(errorData.error?.message || `Withdrawal failed (${response.status})`);
+        (err as any).code = errorData.error?.code || 'WITHDRAW_FAILED';
+        (err as any).status = response.status;
+        throw err;
+      }
+
+      return await response.json();
+    } catch (err: any) {
+      if (err.name === 'TypeError' && err.message?.includes('fetch')) {
+        this.useFixture = true;
+        return this.simulateWithdrawBrief();
       }
       throw err;
     }
@@ -713,7 +814,6 @@ export class PatientApiClient {
     const fields = current ? current.fields : [];
     const rev = current ? current.revision : 1;
 
-    // Build narrative summary from fields
     const chief = fields.find((f) => f.key === 'chief_complaint')?.value || 'Not reported';
     const duration = fields.find((f) => f.key === 'onset_duration')?.value || 'duration unknown';
     const meds = fields.find((f) => f.key === 'medications');
@@ -816,7 +916,7 @@ export class PatientApiClient {
       original_name: request.file.name,
       mime_type: request.file.type || 'application/pdf',
       size_bytes: request.file.size,
-      extraction_status: 'sample', // honestly labeled as sample demonstration
+      extraction_status: 'sample',
     };
 
     const nextState: IntakeState = {
@@ -827,6 +927,103 @@ export class PatientApiClient {
 
     this.saveFixtureSession(nextState);
     return { document: newDoc, state: nextState };
+  }
+
+  private simulateConfirmBrief(revision: number): Brief {
+    const current = this.loadFixtureSession();
+    if (!current) throw new Error('No active session.');
+
+    if (current.urgent.flagged && !current.urgent.acknowledged) {
+      const err = new Error('You must acknowledge the critical symptom alert before confirming.');
+      (err as any).code = 'URGENT_NOT_ACKNOWLEDGED';
+      (err as any).status = 400;
+      throw err;
+    }
+
+    if (current.revision !== revision) {
+      const err = new Error('Stale revision. Please reload the current brief.');
+      (err as any).code = 'STALE_REVISION';
+      (err as any).status = 409;
+      throw err;
+    }
+
+    const brief = this.simulateGetBrief();
+    brief.confirmed_revision = revision;
+    this.saveFixtureBrief(brief);
+
+    current.status = 'CONFIRMED';
+    this.saveFixtureSession(current);
+
+    return brief;
+  }
+
+  private simulateShareBrief(request: ShareBriefRequest): ShareBriefResponse {
+    const current = this.loadFixtureSession();
+    if (!current) throw new Error('No active session.');
+
+    // Idempotency check
+    const cached = this.getIdempotencyResponse(request.idempotency_key);
+    if (cached) {
+      return cached;
+    }
+
+    const brief = this.simulateGetBrief();
+    if (brief.confirmed_revision !== request.revision) {
+      const err = new Error('Cannot share unconfirmed or modified brief. Please confirm the latest revision first.');
+      (err as any).code = 'REVISION_NOT_CONFIRMED';
+      (err as any).status = 409;
+      throw err;
+    }
+
+    const response: ShareBriefResponse = {
+      appointment_id: current.appointment_id,
+      status: 'SHARED',
+      shared_revision: request.revision,
+    };
+
+    current.status = 'SHARED';
+    this.saveFixtureSession(current);
+
+    brief.shared_revision = request.revision;
+    this.saveFixtureBrief(brief);
+
+    this.saveIdempotencyResponse(request.idempotency_key, response);
+    return response;
+  }
+
+  private simulateWithdrawBrief(): WithdrawBriefResponse {
+    const current = this.loadFixtureSession();
+    if (!current) throw new Error('No active session.');
+
+    if (current.status !== 'SHARED') {
+      const err = new Error('Only shared briefs can be withdrawn before verification.');
+      (err as any).code = 'CANNOT_WITHDRAW';
+      (err as any).status = 409;
+      throw err;
+    }
+
+    current.status = 'WITHDRAWN';
+    this.saveFixtureSession(current);
+
+    return { status: 'WITHDRAWN' };
+  }
+
+  private getIdempotencyResponse(key: string): any | null {
+    try {
+      if (typeof window !== 'undefined' && window.sessionStorage) {
+        const raw = window.sessionStorage.getItem(FIXTURE_IDEMPOTENCY_KEY + '_' + key);
+        if (raw) return JSON.parse(raw);
+      }
+    } catch {}
+    return null;
+  }
+
+  private saveIdempotencyResponse(key: string, data: any) {
+    try {
+      if (typeof window !== 'undefined' && window.sessionStorage) {
+        window.sessionStorage.setItem(FIXTURE_IDEMPOTENCY_KEY + '_' + key, JSON.stringify(data));
+      }
+    } catch {}
   }
 
   private saveFixtureSession(state: IntakeState) {

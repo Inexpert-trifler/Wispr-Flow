@@ -114,6 +114,22 @@ export interface UploadDocumentRequest {
   idempotency_key: string;
 }
 
+export interface ShareBriefRequest {
+  revision: number;
+  consent: true;
+  idempotency_key: string;
+}
+
+export interface ShareBriefResponse {
+  appointment_id: string;
+  status: 'SHARED';
+  shared_revision: number;
+}
+
+export interface WithdrawBriefResponse {
+  status: 'WITHDRAWN';
+}
+
 export interface ApiError {
   code: string;
   message: string;
