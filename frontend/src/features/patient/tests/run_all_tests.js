@@ -6,6 +6,7 @@
  * 3. S-03: Summary Narrative, Field Corrections & Document Uploader
  * 4. S-04: Confirmation, Consented Sharing, Idempotency & Withdrawal
  * 5. S-05: Full End-to-End Canonical Acceptance Scenario
+ * 6. S-06: Kannada Native/Transliterated & Accent Resilience
  */
 
 const { execSync } = require('child_process');
@@ -17,10 +18,11 @@ const TEST_FILES = [
   'summary_documents.test.js',
   'consent_safety.test.js',
   'patient_integration.test.js',
+  'kannada_accent.test.js',
 ];
 
 console.log('===========================================================');
-console.log('  Running Complete Patient Feature Test Suite (S-01 to S-05)');
+console.log('  Running Complete Patient Feature Test Suite (S-01 to S-06)');
 console.log('===========================================================\n');
 
 let totalPassed = 0;
