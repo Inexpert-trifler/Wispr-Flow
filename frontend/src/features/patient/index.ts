@@ -7,6 +7,7 @@
 
 export * from './types';
 export * from './api';
+export * from './locales';
 
 // Screens
 export { Onboarding } from './Onboarding';
