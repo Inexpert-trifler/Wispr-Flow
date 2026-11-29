@@ -5,6 +5,7 @@ Strictly aligned with project-kit/_ai_workspace/08_API_CONTRACTS.md
 
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi.responses import FileResponse
 from app.config import STAFF_COOKIE_NAME, STAFF_DEMO_CODE, MODE
 from app.auth.guards import get_current_staff_session
 from app.auth.security import check_rate_limit
@@ -26,6 +27,7 @@ from app.schemas import (
     OkResponse,
 )
 from app.services.brief import verify_doctor_review
+from app.services.documents import get_staff_document_file
 
 router = APIRouter(prefix="/staff", tags=["staff"])
 
@@ -126,4 +128,25 @@ async def verify_appointment(
         req=req,
         staff_session_id=session["id"],
         idempotency_key=idempotency_key,
+    )
+
+
+@router.get("/appointments/{appointment_id}/documents/{document_id}")
+async def download_staff_document(
+    appointment_id: str,
+    document_id: str,
+    session=Depends(get_current_staff_session),
+):
+    file_path, filename, mime_type = get_staff_document_file(
+        appointment_id=appointment_id,
+        document_id=document_id,
+    )
+    return FileResponse(
+        path=str(file_path),
+        media_type=mime_type,
+        filename=filename,
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "X-Content-Type-Options": "nosniff",
+        },
     )

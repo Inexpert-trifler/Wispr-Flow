@@ -4,7 +4,8 @@ Strictly aligned with project-kit/_ai_workspace/08_API_CONTRACTS.md
 """
 
 from datetime import datetime, timezone
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status, File, Form, UploadFile
+from fastapi.responses import FileResponse
 from app.config import PATIENT_COOKIE_NAME
 from app.auth.guards import get_current_patient_session
 from app.db.repository import (
@@ -28,6 +29,7 @@ from app.schemas import (
     Brief,
     IntakeState,
     OkResponse,
+    DocumentUploadResponse,
 )
 from app.services.intake import (
     submit_patient_answer,
@@ -40,6 +42,10 @@ from app.services.brief import (
     confirm_patient_brief,
     share_patient_brief,
     withdraw_patient_brief,
+)
+from app.services.documents import (
+    upload_patient_document,
+    get_patient_document_file,
 )
 
 router = APIRouter(prefix="/patient", tags=["patient"])
@@ -237,3 +243,48 @@ async def withdraw_brief(
 ):
     appointment_id = session["appointment_id"]
     return withdraw_patient_brief(appointment_id)
+
+
+@router.post(
+    "/documents",
+    response_model=DocumentUploadResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def upload_document(
+    request: Request,
+    file: UploadFile = File(...),
+    expected_revision: int = Form(...),
+    session=Depends(get_current_patient_session),
+):
+    appointment_id = session["appointment_id"]
+    idempotency_key = request.headers.get("idempotency-key")
+    file_bytes = await file.read()
+    return upload_patient_document(
+        appointment_id=appointment_id,
+        file_content=file_bytes,
+        original_filename=file.filename or "document",
+        expected_revision=expected_revision,
+        session_id=session["id"],
+        idempotency_key=idempotency_key,
+    )
+
+
+@router.get("/documents/{document_id}")
+async def download_patient_document(
+    document_id: str,
+    session=Depends(get_current_patient_session),
+):
+    appointment_id = session["appointment_id"]
+    file_path, filename, mime_type = get_patient_document_file(
+        appointment_id=appointment_id,
+        document_id=document_id,
+    )
+    return FileResponse(
+        path=str(file_path),
+        media_type=mime_type,
+        filename=filename,
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "X-Content-Type-Options": "nosniff",
+        },
+    )

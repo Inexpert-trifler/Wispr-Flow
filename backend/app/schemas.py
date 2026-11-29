@@ -74,6 +74,11 @@ class IntakeState(BaseModel):
     documents: list[DocumentMeta] = []
 
 
+class DocumentUploadResponse(BaseModel):
+    document: DocumentMeta
+    state: IntakeState
+
+
 class Brief(BaseModel):
     appointment_id: str
     revision: int
