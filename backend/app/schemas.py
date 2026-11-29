@@ -165,6 +165,46 @@ class UrgentAckRequest(BaseModel):
     expected_revision: Optional[int] = None
 
 
+class CorrectionRequest(BaseModel):
+    field_key: str
+    value: Optional[str] = None
+    status: FieldStatus
+    input_mode: Literal["voice", "text"]
+    expected_revision: int
+    client_request_id: str
+
+
+class ConfirmBriefRequest(BaseModel):
+    revision: int
+
+
+class ShareBriefRequest(BaseModel):
+    revision: int
+    consent: bool
+
+
+class ShareBriefResponse(BaseModel):
+    appointment_id: str
+    status: Literal["SHARED"] = "SHARED"
+    shared_revision: int
+
+
+class WithdrawResponse(BaseModel):
+    status: Literal["WITHDRAWN"] = "WITHDRAWN"
+
+
+class VerifyBriefRequest(BaseModel):
+    brief_revision: int
+    expected_review_revision: int = 0
+    amendments: list[ReviewAmendment] = []
+
+
+class VerifyBriefResponse(BaseModel):
+    status: Literal["VERIFIED"] = "VERIFIED"
+    review_revision: int
+    verified_at: str
+
+
 class OkResponse(BaseModel):
     ok: bool = True
 

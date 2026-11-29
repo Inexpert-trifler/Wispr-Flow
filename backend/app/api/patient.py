@@ -20,6 +20,12 @@ from app.schemas import (
     SubmitAnswerRequest,
     SkipQuestionRequest,
     UrgentAckRequest,
+    CorrectionRequest,
+    ConfirmBriefRequest,
+    ShareBriefRequest,
+    ShareBriefResponse,
+    WithdrawResponse,
+    Brief,
     IntakeState,
     OkResponse,
 )
@@ -27,6 +33,13 @@ from app.services.intake import (
     submit_patient_answer,
     skip_patient_question,
     acknowledge_urgent_warning,
+)
+from app.services.brief import (
+    get_patient_brief,
+    submit_patient_correction,
+    confirm_patient_brief,
+    share_patient_brief,
+    withdraw_patient_brief,
 )
 
 router = APIRouter(prefix="/patient", tags=["patient"])
@@ -174,3 +187,53 @@ async def acknowledge_urgent(
 ):
     appointment_id = session["appointment_id"]
     return acknowledge_urgent_warning(appointment_id, req)
+
+
+@router.get("/brief", response_model=Brief)
+async def get_brief(
+    session=Depends(get_current_patient_session),
+):
+    appointment_id = session["appointment_id"]
+    return get_patient_brief(appointment_id)
+
+
+@router.post("/brief/corrections", response_model=Brief)
+async def submit_correction(
+    req: CorrectionRequest,
+    session=Depends(get_current_patient_session),
+):
+    appointment_id = session["appointment_id"]
+    return submit_patient_correction(appointment_id, req)
+
+
+@router.post("/brief/confirm", response_model=Brief)
+async def confirm_brief(
+    req: ConfirmBriefRequest,
+    session=Depends(get_current_patient_session),
+):
+    appointment_id = session["appointment_id"]
+    return confirm_patient_brief(appointment_id, req.revision)
+
+
+@router.post("/brief/share", response_model=ShareBriefResponse)
+async def share_brief(
+    req: ShareBriefRequest,
+    request: Request,
+    session=Depends(get_current_patient_session),
+):
+    appointment_id = session["appointment_id"]
+    idempotency_key = request.headers.get("idempotency-key")
+    return share_patient_brief(
+        appointment_id=appointment_id,
+        req=req,
+        idempotency_key=idempotency_key,
+        session_id=session["id"],
+    )
+
+
+@router.post("/brief/withdraw", response_model=WithdrawResponse)
+async def withdraw_brief(
+    session=Depends(get_current_patient_session),
+):
+    appointment_id = session["appointment_id"]
+    return withdraw_patient_brief(appointment_id)

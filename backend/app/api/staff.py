@@ -21,8 +21,11 @@ from app.schemas import (
     StaffAppointmentResponse,
     QueueResponse,
     StaffAppointmentDetail,
+    VerifyBriefRequest,
+    VerifyBriefResponse,
     OkResponse,
 )
+from app.services.brief import verify_doctor_review
 
 router = APIRouter(prefix="/staff", tags=["staff"])
 
@@ -105,3 +108,22 @@ async def get_staff_appointment(
     session=Depends(get_current_staff_session),
 ):
     return get_staff_appointment_detail(appointment_id)
+
+
+@router.post(
+    "/appointments/{appointment_id}/verify",
+    response_model=VerifyBriefResponse,
+)
+async def verify_appointment(
+    appointment_id: str,
+    req: VerifyBriefRequest,
+    request: Request,
+    session=Depends(get_current_staff_session),
+):
+    idempotency_key = request.headers.get("idempotency-key")
+    return verify_doctor_review(
+        appointment_id=appointment_id,
+        req=req,
+        staff_session_id=session["id"],
+        idempotency_key=idempotency_key,
+    )
