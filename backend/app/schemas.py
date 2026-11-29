@@ -1,0 +1,136 @@
+"""Pydantic schemas and contract definitions for MediBrief AI.
+
+Strictly aligned with project-kit/_ai_workspace/08_API_CONTRACTS.md and 07_DATA_MODELS.md
+"""
+
+from typing import Literal, Optional
+from pydantic import BaseModel, Field as PydanticField
+
+Language = Literal["en-IN", "hi-IN", "kn-IN", "mixed"]
+FieldStatus = Literal["known", "unknown", "uncertain"]
+FieldSource = Literal["patient_reported", "document_extracted"]
+EvidenceType = Literal["message", "document"]
+AppointmentStatus = Literal[
+    "ISSUED", "INTAKE", "DRAFT", "CONFIRMED", "SHARED", "VERIFIED", "WITHDRAWN", "EXPIRED"
+]
+ExtractionStatus = Literal["not_requested", "pending", "complete", "failed", "sample"]
+
+
+class FieldEvidence(BaseModel):
+    type: EvidenceType
+    id: str
+    excerpt: str
+    page: Optional[int] = None
+
+
+class Field(BaseModel):
+    key: str
+    value: Optional[str] = None
+    status: FieldStatus
+    source: FieldSource
+    evidence: Optional[FieldEvidence] = None
+
+
+class Question(BaseModel):
+    id: str
+    field_key: str
+    text: str
+    skippable: bool
+
+
+class Message(BaseModel):
+    id: str
+    role: Literal["patient", "assistant"]
+    text: str
+    question_id: Optional[str] = None
+    input_mode: Literal["voice", "text", "system"]
+    created_at: str
+
+
+class DocumentMeta(BaseModel):
+    id: str
+    original_name: str
+    mime_type: str
+    size_bytes: int
+    extraction_status: ExtractionStatus = "not_requested"
+
+
+class UrgentState(BaseModel):
+    flagged: bool = False
+    acknowledged: bool = False
+    message: Optional[str] = None
+
+
+class IntakeState(BaseModel):
+    appointment_id: str
+    token_hint: str
+    status: AppointmentStatus
+    language: Language
+    revision: int
+    question: Optional[Question] = None
+    messages: list[Message] = []
+    fields: list[Field] = []
+    urgent: UrgentState = PydanticField(default_factory=UrgentState)
+    documents: list[DocumentMeta] = []
+
+
+class Brief(BaseModel):
+    appointment_id: str
+    revision: int
+    fields: list[Field]
+    patient_summary: str
+    missing_fields: list[str]
+    confirmed_revision: Optional[int] = None
+    shared_revision: Optional[int] = None
+
+
+# --- Staff Endpoints Schemas ---
+
+class StaffLoginRequest(BaseModel):
+    code: str
+
+
+class StaffLoginResponse(BaseModel):
+    role: Literal["staff"] = "staff"
+    mode: str = "demo"
+
+
+class StaffAppointmentResponse(BaseModel):
+    appointment_id: str
+    token: str
+    token_hint: str
+    expires_at: str
+
+
+class QueueItem(BaseModel):
+    appointment_id: str
+    token_hint: str
+    status: AppointmentStatus
+    urgent_alert: bool
+    updated_at: str
+
+
+# --- Patient Claim Schemas ---
+
+class ClaimSessionRequest(BaseModel):
+    token: str
+    language: Language
+    notice_accepted: bool
+    voice_consent: bool = False
+    staff_alert_consent: bool = False
+
+
+class OkResponse(BaseModel):
+    ok: bool = True
+
+
+# --- Error Envelope Schemas ---
+
+class ApiErrorDetail(BaseModel):
+    code: str
+    message: str
+    request_id: Optional[str] = None
+
+
+class ApiErrorResponse(BaseModel):
+    error: ApiErrorDetail

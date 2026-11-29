@@ -1,0 +1,83 @@
+"""Staff API endpoints: login, logout, appointment token creation.
+
+Strictly aligned with project-kit/_ai_workspace/08_API_CONTRACTS.md
+"""
+
+from typing import Optional
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from app.config import STAFF_COOKIE_NAME, STAFF_DEMO_CODE, MODE
+from app.auth.guards import get_current_staff_session
+from app.db.repository import (
+    create_session,
+    revoke_session_by_token,
+    create_appointment,
+)
+from app.schemas import (
+    StaffLoginRequest,
+    StaffLoginResponse,
+    StaffAppointmentResponse,
+    OkResponse,
+)
+
+router = APIRouter(prefix="/staff", tags=["staff"])
+
+
+@router.post("/login", response_model=StaffLoginResponse)
+async def staff_login(
+    req: StaffLoginRequest,
+    response: Response,
+):
+    code = req.code.strip() if req.code else ""
+    if not code:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "CODE_REQUIRED", "message": "Staff access code is required."},
+        )
+
+    # In demo mode, require matching STAFF_DEMO_CODE
+    if code != STAFF_DEMO_CODE:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={"code": "INVALID_STAFF_CODE", "message": "Invalid staff access code."},
+        )
+
+    raw_token, session_id = create_session(role="staff")
+
+    response.set_cookie(
+        key=STAFF_COOKIE_NAME,
+        value=raw_token,
+        httponly=True,
+        samesite="lax",
+        path="/",
+    )
+
+    return StaffLoginResponse(role="staff", mode=MODE)
+
+
+@router.post("/logout", response_model=OkResponse)
+async def staff_logout(
+    request: Request,
+    response: Response,
+):
+    token = request.cookies.get(STAFF_COOKIE_NAME)
+    if token:
+        revoke_session_by_token(token)
+
+    response.delete_cookie(
+        key=STAFF_COOKIE_NAME,
+        path="/",
+    )
+
+    return OkResponse(ok=True)
+
+
+@router.post(
+    "/appointments",
+    response_model=StaffAppointmentResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def issue_appointment(
+    session=Depends(get_current_staff_session),
+):
+    appointment_data = create_appointment()
+    return StaffAppointmentResponse(**appointment_data)
