@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 import app.config as config
 from app.db.schema import init_db, get_connection
 from app.db.repository import hash_token
+from app.auth.security import login_rate_limiter
 from app.main import app
 
 
@@ -22,6 +23,7 @@ def isolated_db(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "DB_PATH", test_db)
     monkeypatch.setattr(config, "UPLOAD_DIR", test_uploads)
     init_db(test_db)
+    login_rate_limiter.reset()
     yield test_db
 
 

@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse
 
 from app.config import MODE, VOICE_PROVIDER, AI_PROVIDER, SUPPORTED_LANGUAGES, DB_PATH
 from app.db.schema import init_db, get_connection
+from app.auth.security import OriginCSRFMiddleware
 from app.api import staff, patient
 
 
@@ -36,6 +37,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.add_middleware(OriginCSRFMiddleware)
 
 
 # Normalized Error Handling strictly conforming to 08_API_CONTRACTS.md

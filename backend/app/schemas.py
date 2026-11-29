@@ -110,6 +110,33 @@ class QueueItem(BaseModel):
     updated_at: str
 
 
+class QueueResponse(BaseModel):
+    items: list[QueueItem]
+
+
+class ReviewAmendment(BaseModel):
+    key: str
+    value: Optional[str] = None
+    status: FieldStatus
+    rationale: str
+
+
+class ReviewDetail(BaseModel):
+    review_revision: int
+    amendments: list[ReviewAmendment] = []
+    verified_at: str
+
+
+class StaffAppointmentDetail(BaseModel):
+    appointment_id: str
+    token_hint: str
+    status: AppointmentStatus
+    brief: Optional[Brief] = None
+    messages: list[Message] = []
+    documents: list[DocumentMeta] = []
+    review: Optional[ReviewDetail] = None
+
+
 # --- Patient Claim Schemas ---
 
 class ClaimSessionRequest(BaseModel):

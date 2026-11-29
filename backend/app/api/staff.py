@@ -7,15 +7,20 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from app.config import STAFF_COOKIE_NAME, STAFF_DEMO_CODE, MODE
 from app.auth.guards import get_current_staff_session
+from app.auth.security import check_rate_limit
 from app.db.repository import (
     create_session,
     revoke_session_by_token,
     create_appointment,
+    get_staff_queue,
+    get_staff_appointment_detail,
 )
 from app.schemas import (
     StaffLoginRequest,
     StaffLoginResponse,
     StaffAppointmentResponse,
+    QueueResponse,
+    StaffAppointmentDetail,
     OkResponse,
 )
 
@@ -25,8 +30,11 @@ router = APIRouter(prefix="/staff", tags=["staff"])
 @router.post("/login", response_model=StaffLoginResponse)
 async def staff_login(
     req: StaffLoginRequest,
+    request: Request,
     response: Response,
 ):
+    check_rate_limit(request)
+
     code = req.code.strip() if req.code else ""
     if not code:
         raise HTTPException(
@@ -81,3 +89,19 @@ async def issue_appointment(
 ):
     appointment_data = create_appointment()
     return StaffAppointmentResponse(**appointment_data)
+
+
+@router.get("/appointments", response_model=QueueResponse)
+async def list_staff_queue(
+    session=Depends(get_current_staff_session),
+):
+    items = get_staff_queue()
+    return QueueResponse(items=items)
+
+
+@router.get("/appointments/{appointment_id}", response_model=StaffAppointmentDetail)
+async def get_staff_appointment(
+    appointment_id: str,
+    session=Depends(get_current_staff_session),
+):
+    return get_staff_appointment_detail(appointment_id)

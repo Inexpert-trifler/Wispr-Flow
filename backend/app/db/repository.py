@@ -10,6 +10,7 @@ import uuid
 from datetime import datetime, timezone, timedelta
 from typing import Optional, Tuple
 import sqlite3
+from fastapi import HTTPException
 
 import app.config as config
 from app.db.schema import get_connection
@@ -23,8 +24,14 @@ from app.schemas import (
     UrgentState,
     AppointmentStatus,
     Language,
+    QueueItem,
+    StaffAppointmentDetail,
+    Brief,
+    ReviewDetail,
+    ReviewAmendment,
 )
 from app.services.questions import get_first_question, CLINICAL_QUESTIONS
+from app.services.state_machine import validate_transition
 
 
 def hash_token(raw_token: str) -> str:
@@ -377,6 +384,242 @@ def get_intake_state(
         conn.close()
 
 
+def get_staff_queue(db_path: Optional[str] = None) -> list[QueueItem]:
+    conn = get_connection(db_path)
+    try:
+        appts = conn.execute(
+            "SELECT * FROM appointments ORDER BY created_at DESC"
+        ).fetchall()
+
+        items = []
+        for appt in appts:
+            appt_id = appt["id"]
+            intake = conn.execute(
+                "SELECT * FROM intakes WHERE appointment_id = ?", (appt_id,)
+            ).fetchone()
+
+            urgent_alert = False
+            updated_at = appt["created_at"]
+
+            if intake:
+                updated_at = intake["updated_at"]
+                if intake["urgent_flag"]:
+                    # Check if alert consent was explicitly granted or status is shared/verified
+                    if appt["status"] in ("SHARED", "VERIFIED"):
+                        urgent_alert = True
+                    else:
+                        consent_row = conn.execute(
+                            """
+                            SELECT granted FROM consents
+                            WHERE appointment_id = ? AND kind = 'staff_alert'
+                            ORDER BY created_at DESC LIMIT 1
+                            """,
+                            (appt_id,),
+                        ).fetchone()
+                        if consent_row and consent_row["granted"]:
+                            urgent_alert = True
+
+            items.append(
+                QueueItem(
+                    appointment_id=appt_id,
+                    token_hint=appt["token_hint"],
+                    status=appt["status"],
+                    urgent_alert=urgent_alert,
+                    updated_at=updated_at,
+                )
+            )
+
+        # Log audit event
+        record_audit_event(
+            actor_role="staff",
+            action="list_queue",
+            db_path=db_path,
+            existing_conn=conn,
+        )
+
+        return items
+    finally:
+        conn.close()
+
+
+def get_staff_appointment_detail(
+    appointment_id: str, db_path: Optional[str] = None
+) -> StaffAppointmentDetail:
+    conn = get_connection(db_path)
+    try:
+        appt = conn.execute(
+            "SELECT * FROM appointments WHERE id = ?", (appointment_id,)
+        ).fetchone()
+
+        if not appt:
+            raise HTTPException(
+                status_code=404,
+                detail={"code": "APPOINTMENT_NOT_FOUND", "message": "Appointment not found."},
+            )
+
+        # Enforce pre-share privacy and withdrawal rules
+        status = appt["status"]
+        if status == "WITHDRAWN":
+            record_audit_event(
+                actor_role="staff",
+                action="denied_access_withdrawn",
+                appointment_id=appointment_id,
+                db_path=db_path,
+                existing_conn=conn,
+            )
+            raise HTTPException(
+                status_code=403,
+                detail={
+                    "code": "FORBIDDEN_WITHDRAWN",
+                    "message": "Patient has withdrawn consent for this brief.",
+                },
+            )
+
+        if status not in ("SHARED", "VERIFIED"):
+            record_audit_event(
+                actor_role="staff",
+                action="denied_access_pre_share",
+                appointment_id=appointment_id,
+                db_path=db_path,
+                existing_conn=conn,
+            )
+            raise HTTPException(
+                status_code=403,
+                detail={
+                    "code": "PRE_SHARE_FORBIDDEN",
+                    "message": "Appointment details and patient brief are not accessible prior to patient consent and sharing.",
+                },
+            )
+
+        # Fetch messages
+        msg_rows = conn.execute(
+            "SELECT * FROM messages WHERE appointment_id = ? ORDER BY created_at ASC",
+            (appointment_id,),
+        ).fetchall()
+        messages = [
+            Message(
+                id=m["id"],
+                role=m["role"],
+                text=m["text"],
+                question_id=m["question_id"],
+                input_mode=m["input_mode"],
+                created_at=m["created_at"],
+            )
+            for m in msg_rows
+        ]
+
+        # Fetch documents
+        doc_rows = conn.execute(
+            "SELECT * FROM documents WHERE appointment_id = ? ORDER BY created_at ASC",
+            (appointment_id,),
+        ).fetchall()
+        documents = [
+            DocumentMeta(
+                id=d["id"],
+                original_name=d["original_name"],
+                mime_type=d["mime_type"],
+                size_bytes=d["size_bytes"],
+                extraction_status=d["extraction_status"],
+            )
+            for d in doc_rows
+        ]
+
+        # Fetch latest brief if available
+        brief_row = conn.execute(
+            "SELECT * FROM briefs WHERE appointment_id = ? ORDER BY revision DESC LIMIT 1",
+            (appointment_id,),
+        ).fetchone()
+        brief = None
+        if brief_row:
+            fields_data = json.loads(brief_row["fields_json"])
+            fields = [Field(**f) for f in fields_data]
+            missing_fields = json.loads(brief_row["missing_fields_json"])
+            intake_row = conn.execute(
+                "SELECT confirmed_revision, shared_revision FROM intakes WHERE appointment_id = ?",
+                (appointment_id,),
+            ).fetchone()
+            brief = Brief(
+                appointment_id=appointment_id,
+                revision=brief_row["revision"],
+                fields=fields,
+                patient_summary=brief_row["patient_summary"],
+                missing_fields=missing_fields,
+                confirmed_revision=intake_row["confirmed_revision"] if intake_row else None,
+                shared_revision=intake_row["shared_revision"] if intake_row else None,
+            )
+
+        # Fetch review if available
+        review_row = conn.execute(
+            "SELECT * FROM reviews WHERE appointment_id = ? ORDER BY review_revision DESC LIMIT 1",
+            (appointment_id,),
+        ).fetchone()
+        review = None
+        if review_row:
+            amendments_data = json.loads(review_row["amendments_json"])
+            amendments = [ReviewAmendment(**a) for a in amendments_data]
+            review = ReviewDetail(
+                review_revision=review_row["review_revision"],
+                amendments=amendments,
+                verified_at=review_row["created_at"],
+            )
+
+        # Log audit event
+        record_audit_event(
+            actor_role="staff",
+            action="view_appointment",
+            appointment_id=appointment_id,
+            db_path=db_path,
+            existing_conn=conn,
+        )
+
+        return StaffAppointmentDetail(
+            appointment_id=appt["id"],
+            token_hint=appt["token_hint"],
+            status=appt["status"],
+            brief=brief,
+            messages=messages,
+            documents=documents,
+            review=review,
+        )
+    finally:
+        conn.close()
+
+
+def update_appointment_status(
+    appointment_id: str,
+    target_status: AppointmentStatus,
+    db_path: Optional[str] = None,
+) -> None:
+    conn = get_connection(db_path)
+    try:
+        with conn:
+            appt = conn.execute(
+                "SELECT status FROM appointments WHERE id = ?", (appointment_id,)
+            ).fetchone()
+            if not appt:
+                raise HTTPException(
+                    status_code=404,
+                    detail={"code": "APPOINTMENT_NOT_FOUND", "message": "Appointment not found."},
+                )
+
+            current_status = appt["status"]
+            validate_transition(current_status, target_status)
+
+            conn.execute(
+                "UPDATE appointments SET status = ? WHERE id = ?",
+                (target_status, appointment_id),
+            )
+            record_audit_event(
+                actor_role="system",
+                action=f"transition_status_to_{target_status.lower()}",
+                appointment_id=appointment_id,
+                db_path=db_path,
+                existing_conn=conn,
+            )
+    finally:
+        conn.close()
+
+
 def record_audit_event(
     actor_role: str,
     action: str,
@@ -384,8 +627,28 @@ def record_audit_event(
     target_id: Optional[str] = None,
     request_id: Optional[str] = None,
     db_path: Optional[str] = None,
+    existing_conn: Optional[sqlite3.Connection] = None,
 ) -> None:
     now_iso = datetime.now(timezone.utc).isoformat()
+    if existing_conn:
+        existing_conn.execute(
+            """
+            INSERT INTO audit_events (id, appointment_id, actor_role, action, target_id, created_at, request_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                str(uuid.uuid4()),
+                appointment_id,
+                actor_role,
+                action,
+                target_id,
+                now_iso,
+                request_id,
+            ),
+        )
+        existing_conn.commit()
+        return
+
     conn = get_connection(db_path)
     try:
         with conn:
