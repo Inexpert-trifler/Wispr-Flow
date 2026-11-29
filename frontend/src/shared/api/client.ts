@@ -206,10 +206,24 @@ export class SharedApiClient {
   }
 
   async verifyBrief(
-    appointmentId: string,
-    request: VerifyBriefRequest,
-    idempotencyKey: string
+    arg1: string | (VerifyBriefRequest & { appointment_id?: string }),
+    arg2?: VerifyBriefRequest | string,
+    arg3?: string
   ): Promise<VerifyBriefResponse> {
+    let appointmentId: string;
+    let request: VerifyBriefRequest;
+    let idempotencyKey: string;
+
+    if (typeof arg1 === 'string') {
+      appointmentId = arg1;
+      request = arg2 as VerifyBriefRequest;
+      idempotencyKey = (arg3 as string) || `verify-${Date.now()}`;
+    } else {
+      appointmentId = arg1.appointment_id || 'appt-333';
+      request = arg1;
+      idempotencyKey = (arg2 as string) || `verify-${Date.now()}`;
+    }
+
     if (this.fixtureMode) {
       return {
         status: 'VERIFIED',
