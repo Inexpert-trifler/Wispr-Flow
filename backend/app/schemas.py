@@ -79,6 +79,11 @@ class DocumentUploadResponse(BaseModel):
     state: IntakeState
 
 
+class DocumentExtractionResponse(BaseModel):
+    document: DocumentMeta
+    proposed_fields: list[Field] = []
+
+
 class Brief(BaseModel):
     appointment_id: str
     revision: int

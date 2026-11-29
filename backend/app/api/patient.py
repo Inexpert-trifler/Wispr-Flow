@@ -30,6 +30,7 @@ from app.schemas import (
     IntakeState,
     OkResponse,
     DocumentUploadResponse,
+    DocumentExtractionResponse,
 )
 from app.services.intake import (
     submit_patient_answer,
@@ -47,6 +48,7 @@ from app.services.documents import (
     upload_patient_document,
     get_patient_document_file,
 )
+from app.services.ocr_adapter import run_document_extraction
 
 router = APIRouter(prefix="/patient", tags=["patient"])
 
@@ -287,4 +289,19 @@ async def download_patient_document(
             "Content-Disposition": f'attachment; filename="{filename}"',
             "X-Content-Type-Options": "nosniff",
         },
+    )
+
+
+@router.post(
+    "/documents/{document_id}/extract",
+    response_model=DocumentExtractionResponse,
+)
+async def extract_document(
+    document_id: str,
+    session=Depends(get_current_patient_session),
+):
+    appointment_id = session["appointment_id"]
+    return run_document_extraction(
+        appointment_id=appointment_id,
+        document_id=document_id,
     )
