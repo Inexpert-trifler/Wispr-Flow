@@ -1,0 +1,30 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build & Dist Outputs
+dist/
+build/
+*.egg-info/
+__pycache__/
+*.pyc
+*.pyo
+
+# Environment & Secrets
+.env
+.env.local
+*.pem
+*.key
+
+# Data & Storage
+/data/
+*.db
+*.sqlite3
+
+# IDEs & System
+.DS_Store
+.vscode/
+.idea/
+
+# Local Coordination Workspace
+_ai_workspace/
