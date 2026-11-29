@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Header } from '../shared/ui';
 import { Onboarding, IntakeScreen, ReviewScreen, DoneScreen } from '../features/patient';
-import { StaffLogin, DoctorQueue } from '../features/doctor';
+import { StaffLogin, DoctorQueue, DoctorBriefDetail } from '../features/doctor';
 import { IntakeState, Brief } from '../shared/api/types';
 
 export const AppRoutes: React.FC = () => {
@@ -76,6 +76,11 @@ export const AppRoutes: React.FC = () => {
           <div className="doctor-portal-container">
             {!isStaffAuthenticated ? (
               <StaffLogin onLoginSuccess={() => setIsStaffAuthenticated(true)} />
+            ) : selectedAppointmentId ? (
+              <DoctorBriefDetail
+                appointmentId={selectedAppointmentId}
+                onBackToQueue={() => setSelectedAppointmentId(null)}
+              />
             ) : (
               <DoctorQueue
                 onSelectAppointment={(id) => setSelectedAppointmentId(id)}
