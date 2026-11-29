@@ -17,8 +17,16 @@ from app.db.repository import (
 )
 from app.schemas import (
     ClaimSessionRequest,
+    SubmitAnswerRequest,
+    SkipQuestionRequest,
+    UrgentAckRequest,
     IntakeState,
     OkResponse,
+)
+from app.services.intake import (
+    submit_patient_answer,
+    skip_patient_question,
+    acknowledge_urgent_warning,
 )
 
 router = APIRouter(prefix="/patient", tags=["patient"])
@@ -139,3 +147,30 @@ async def get_patient_intake(
             detail={"code": "INTAKE_NOT_FOUND", "message": "Active intake session not found."},
         )
     return state
+
+
+@router.post("/messages", response_model=IntakeState)
+async def submit_message(
+    req: SubmitAnswerRequest,
+    session=Depends(get_current_patient_session),
+):
+    appointment_id = session["appointment_id"]
+    return submit_patient_answer(appointment_id, req)
+
+
+@router.post("/skip", response_model=IntakeState)
+async def skip_question(
+    req: SkipQuestionRequest,
+    session=Depends(get_current_patient_session),
+):
+    appointment_id = session["appointment_id"]
+    return skip_patient_question(appointment_id, req)
+
+
+@router.post("/urgent/ack", response_model=IntakeState)
+async def acknowledge_urgent(
+    req: UrgentAckRequest,
+    session=Depends(get_current_patient_session),
+):
+    appointment_id = session["appointment_id"]
+    return acknowledge_urgent_warning(appointment_id, req)

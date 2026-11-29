@@ -147,6 +147,24 @@ class ClaimSessionRequest(BaseModel):
     staff_alert_consent: bool = False
 
 
+class SubmitAnswerRequest(BaseModel):
+    question_id: str
+    text: str
+    input_mode: Literal["voice", "text"]
+    expected_revision: int
+    client_request_id: str
+
+
+class SkipQuestionRequest(BaseModel):
+    question_id: str
+    expected_revision: int
+    client_request_id: str
+
+
+class UrgentAckRequest(BaseModel):
+    expected_revision: Optional[int] = None
+
+
 class OkResponse(BaseModel):
     ok: bool = True
 
