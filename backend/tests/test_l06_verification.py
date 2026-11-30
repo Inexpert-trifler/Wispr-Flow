@@ -96,6 +96,8 @@ def test_complete_end_to_end_clinical_lifecycle(setup_isolated_db):
         ("q-medical-history", "Type 2 Diabetes diagnosed 5 years ago", "voice"),
         ("q-medications", "Metformin 500mg daily", "text"),
         ("q-allergies", "No known drug allergies", "voice"),
+        ("q-prior-treatments", "Rested yesterday", "text"),
+        ("q-concerns", "No other concerns", "text"),
     ]
 
     rev = 0
@@ -200,7 +202,7 @@ def test_complete_end_to_end_clinical_lifecycle(setup_isolated_db):
     detail_body = doctor_detail.json()
     assert detail_body["status"] == "SHARED"
     assert detail_body["brief"] is not None
-    assert len(detail_body["messages"]) == 8  # 1 assistant welcome + 6 intake answers + 1 correction message
+    assert len(detail_body["messages"]) == 10  # 1 assistant welcome + 8 intake answers + 1 correction message
     assert detail_body["messages"][0]["role"] == "assistant"
     assert detail_body["messages"][-1]["role"] == "patient"
     assert len(detail_body["documents"]) == 1
@@ -295,14 +297,9 @@ def test_urgent_symptoms_safety_gate(setup_isolated_db):
     assert state["urgent"]["acknowledged"] is False
     rev = state["revision"]
 
-    # Complete remaining questions
-    for q_id in ["q-onset-duration", "q-severity", "q-medical-history", "q-medications", "q-allergies"]:
-        res = p_client.post(
-            "/api/v1/patient/messages",
-            json={"question_id": q_id, "text": "Normal symptom details", "input_mode": "text", "expected_revision": rev, "client_request_id": f"msg-{q_id}"},
-        )
-        assert res.status_code == 200
-        rev = res.json()["revision"]
+    next_answer = {"question_id": "q-onset-duration", "text": "Today", "input_mode": "text",
+                   "expected_revision": rev, "client_request_id": "blocked-until-ack"}
+    assert p_client.post("/api/v1/patient/messages", json=next_answer).json()["error"]["code"] == "URGENT_UNACKNOWLEDGED"
 
     # 2. Attempting to confirm without acknowledging urgent warning is blocked
     confirm_res = p_client.post("/api/v1/patient/brief/confirm", json={"revision": rev})
@@ -315,6 +312,15 @@ def test_urgent_symptoms_safety_gate(setup_isolated_db):
     assert ack_res.json()["urgent"]["flagged"] is True
     assert ack_res.json()["urgent"]["acknowledged"] is True
     rev = ack_res.json()["revision"]
+
+    # Complete remaining questions
+    for q_id in ["q-onset-duration", "q-severity", "q-medical-history", "q-medications", "q-allergies", "q-prior-treatments", "q-concerns"]:
+        res = p_client.post(
+            "/api/v1/patient/messages",
+            json={"question_id": q_id, "text": "Normal symptom details", "input_mode": "text", "expected_revision": rev, "client_request_id": f"msg-{q_id}"},
+        )
+        assert res.status_code == 200
+        rev = res.json()["revision"]
 
     # 4. Confirmation succeeds after acknowledgment
     conf_ok = p_client.post("/api/v1/patient/brief/confirm", json={"revision": rev})
@@ -337,7 +343,7 @@ def test_post_withdrawal_revocation_barrier(setup_isolated_db):
 
     # Complete questions
     rev = 0
-    for q_id in ["q-chief-complaint", "q-onset-duration", "q-severity", "q-medical-history", "q-medications", "q-allergies"]:
+    for q_id in ["q-chief-complaint", "q-onset-duration", "q-severity", "q-medical-history", "q-medications", "q-allergies", "q-prior-treatments", "q-concerns"]:
         res = p_client.post(
             "/api/v1/patient/messages",
             json={"question_id": q_id, "text": "Mild headache", "input_mode": "text", "expected_revision": rev, "client_request_id": f"msg-{q_id}"},

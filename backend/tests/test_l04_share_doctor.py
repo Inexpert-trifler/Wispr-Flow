@@ -57,6 +57,8 @@ def complete_patient_intake(client, language="en-IN"):
         ("q-medical-history", "No prior chronic conditions"),
         ("q-medications", "Paracetamol 500mg"),
         ("q-allergies", "No known drug allergies"),
+        ("q-prior-treatments", "Rested yesterday"),
+        ("q-concerns", "No other concerns"),
     ]
 
     rev = 0
@@ -90,7 +92,7 @@ def test_get_draft_brief_narrative_and_missing_fields(client):
     assert brief["appointment_id"] == appt_id
     assert brief["revision"] == rev
     assert "High fever for 3 days" in brief["patient_summary"]
-    assert len(brief["fields"]) == 6
+    assert len(brief["fields"]) == 8
     assert brief["confirmed_revision"] is None
     assert brief["shared_revision"] is None
 

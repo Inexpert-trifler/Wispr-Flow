@@ -1,588 +1,192 @@
-import React, { useState, useEffect } from 'react';
-import { sharedApiClient } from '../../shared/api/client';
-import { DoctorAppointmentDetail, Field, Amendment } from '../../shared/api/types';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { sharedApiClient, StaffApiError } from '../../shared/api/client';
+import type { Amendment, Brief, DoctorAppointmentDetail, DocumentMeta, Field } from '../../shared/api/types';
 import { AmendmentEditor } from './AmendmentEditor';
+import { useStaffResource } from './useStaffResource';
+import './doctor.css';
 
-interface DoctorBriefDetailProps {
+interface DetailProps {
   appointmentId: string;
   onBackToQueue: () => void;
+  onSessionExpired?: () => void;
 }
 
-export const DoctorBriefDetail: React.FC<DoctorBriefDetailProps> = ({
-  appointmentId,
-  onBackToQueue,
-}) => {
-  const [detail, setDetail] = useState<DoctorAppointmentDetail | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [editingField, setEditingField] = useState<Field | null>(null);
-  const [amendments, setAmendments] = useState<Amendment[]>([]);
-  const [verifying, setVerifying] = useState(false);
-  const [verifySuccess, setVerifySuccess] = useState<string | null>(null);
+function fieldLabel(key: string) {
+  const label = key.replace(/_/g, ' ');
+  return label.charAt(0).toUpperCase() + label.slice(1);
+}
 
-  const fetchDetail = async () => {
-    try {
-      const res = await sharedApiClient.getAppointmentDetail(appointmentId);
-      setDetail(res);
-      setLoading(false);
-      setError(null);
-    } catch (err: any) {
-      setLoading(false);
-      setError(err.message || 'Failed to load appointment details.');
-    }
-  };
-
+export function DoctorBriefDetail({ appointmentId, onBackToQueue, onSessionExpired }: DetailProps) {
+  const read = useCallback((signal: AbortSignal) => sharedApiClient.getAppointmentDetail(appointmentId, signal), [appointmentId]);
+  const { data, loading, error, refresh } = useStaffResource(read);
   useEffect(() => {
-    fetchDetail();
-  }, [appointmentId]);
-
-  const handleSaveAmendment = (amendment: Amendment) => {
-    setAmendments((prev) => {
-      const filtered = prev.filter((a) => a.key !== amendment.key);
-      return [...filtered, amendment];
-    });
-    setEditingField(null);
-  };
-
-  const handleVerify = async () => {
-    if (!detail) return;
-    setVerifying(true);
-    setError(null);
-    setVerifySuccess(null);
-
-    try {
-      const res = await sharedApiClient.verifyBrief({
-        appointment_id: detail.appointment_id,
-        brief_revision: detail.brief.revision,
-        expected_review_revision: detail.brief.revision,
-        amendments,
-      });
-
-      setVerifying(false);
-      setVerifySuccess(`Brief successfully verified by physician at ${new Date(res.verified_at).toLocaleTimeString()}.`);
-      fetchDetail();
-    } catch (err: any) {
-      setVerifying(false);
-      setError(err.message || 'Verification failed. Stale revision or server error.');
-    }
-  };
-
-  if (loading) {
-    return <div style={styles.centerContainer}>Loading consultation details...</div>;
-  }
-
-  if (error && !detail) {
-    return (
-      <div style={styles.centerContainer}>
-        <div style={styles.errorBox}>{error}</div>
-        <button onClick={onBackToQueue} style={styles.backBtn}>
-          ← Back to Queue
-        </button>
-      </div>
-    );
-  }
-
-  if (!detail) return null;
-
-  const { appointment, brief, transcript, documents } = detail;
-  const isVerified = appointment.status === 'VERIFIED';
+    if (error?.status === 401) onSessionExpired?.();
+  }, [error, onSessionExpired]);
+  const detail = data?.appointment_id === appointmentId ? data : null;
 
   return (
-    <div style={styles.container}>
-      {/* Header Bar */}
-      <div style={styles.header}>
-        <button onClick={onBackToQueue} style={styles.backBtn}>
-          ← Back to Queue
-        </button>
-        <div style={styles.headerTitleGroup}>
-          <h2 style={styles.title}>Token Hint: {appointment.token_hint}</h2>
-          <span style={{ ...styles.statusBadge, ...(isVerified ? styles.verifiedBadge : styles.sharedBadge) }}>
-            {appointment.status}
-          </span>
-        </div>
-      </div>
-
-      {error && <div style={styles.errorBanner}>{error}</div>}
-      {verifySuccess && <div style={styles.successBanner}>{verifySuccess}</div>}
-
-      {/* Urgent Alert Banner */}
-      {appointment.urgent_alert && (
-        <div style={styles.urgentBanner}>
-          🚨 URGENT SYMPTOM ALERT FLAGGED BY PATIENT (Requires Immediate Assessment)
-        </div>
-      )}
-
-      {/* Section 1: Clinical Summary Narrative */}
-      <div style={styles.card}>
-        <h3 style={styles.cardTitle}>📝 Consultation Brief Summary</h3>
-        <p style={styles.summaryNarrative}>{brief.summary_narrative}</p>
-        <div style={styles.metaRow}>
-          <span>Brief Revision: v{brief.revision}</span>
-          <span>Confirmed Revision: v{brief.confirmed_revision}</span>
-          <span>Shared At: {new Date(brief.shared_at || Date.now()).toLocaleString()}</span>
-        </div>
-      </div>
-
-      {/* Section 2: Missing / Uncertain Fields Highlight */}
-      {(brief.missing_fields.length > 0 || brief.uncertain_fields.length > 0) && (
-        <div style={styles.warningCard}>
-          <h4 style={styles.warningTitle}>⚠️ Attention Required: Missing / Uncertain Data</h4>
-          {brief.missing_fields.length > 0 && (
-            <p style={styles.warningItem}>
-              <strong>Missing Fields:</strong> {brief.missing_fields.join(', ')}
-            </p>
-          )}
-          {brief.uncertain_fields.length > 0 && (
-            <p style={styles.warningItem}>
-              <strong>Uncertain Fields:</strong> {brief.uncertain_fields.join(', ')}
-            </p>
-          )}
-        </div>
-      )}
-
-      {/* Section 3: Structured Fields Table with Provenance */}
-      <div style={styles.card}>
-        <div style={styles.tableHeaderGroup}>
-          <h3 style={styles.cardTitle}>🩺 Structured Clinical Fields & Provenance</h3>
-        </div>
-        <table style={styles.table}>
-          <thead>
-            <tr>
-              <th style={styles.th}>Field</th>
-              <th style={styles.th}>Reported Value</th>
-              <th style={styles.th}>Status</th>
-              <th style={styles.th}>Provenance Source</th>
-              <th style={styles.th}>Action</th>
-            </tr>
-          </thead>
-          <tbody>
-            {brief.fields.map((field) => {
-              const activeAmendment = amendments.find((a) => a.key === field.key);
-              return (
-                <tr key={field.key} style={styles.tr}>
-                  <td style={styles.tdKey}>{field.key}</td>
-                  <td style={styles.tdValue}>
-                    {activeAmendment ? (
-                      <span>
-                        <s style={{ color: '#94a3b8' }}>{field.value || 'Not reported'}</s> →{' '}
-                        <strong style={{ color: '#0284c7' }}>{activeAmendment.value || 'Null'}</strong>
-                      </span>
-                    ) : (
-                      field.value || <em style={{ color: '#94a3b8' }}>Not reported</em>
-                    )}
-                  </td>
-                  <td style={styles.td}>
-                    <span style={styles.statusPill}>
-                      {activeAmendment ? activeAmendment.status : field.status}
-                    </span>
-                  </td>
-                  <td style={styles.td}>
-                    <span style={styles.sourceBadge}>
-                      {field.source === 'document_extracted' ? '📄 Document' : '💬 Patient Reported'}
-                    </span>
-                  </td>
-                  <td style={styles.td}>
-                    {!isVerified && (
-                      <button
-                        onClick={() => setEditingField(field)}
-                        style={styles.amendBtn}
-                      >
-                        {activeAmendment ? 'Edit Amendment' : '+ Amend'}
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-
-      {/* Section 4: Clinical Amendments Applied */}
-      {amendments.length > 0 && (
-        <div style={styles.amendmentCard}>
-          <h3 style={styles.cardTitle}>✏️ Physician Clinical Amendments ({amendments.length})</h3>
-          {amendments.map((a) => (
-            <div key={a.key} style={styles.amendmentItem}>
-              <div style={styles.amendmentHeader}>
-                <strong>{a.key}</strong> → {a.value || 'None'} ({a.status})
-              </div>
-              <p style={styles.amendmentRationale}>
-                <em>Rationale:</em> &ldquo;{a.rationale}&rdquo;
-              </p>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Section 5: Patient Dialogue Transcript & Synthetic Documents */}
-      <div style={styles.gridTwoCol}>
-        <div style={styles.card}>
-          <h3 style={styles.cardTitle}>💬 Intake Dialogue Transcript</h3>
-          <div style={styles.transcriptList}>
-            {transcript && transcript.length > 0 ? (
-              transcript.map((msg) => (
-                <div key={msg.id} style={msg.sender === 'user' ? styles.msgUser : styles.msgAssistant}>
-                  <strong style={{ fontSize: '0.8rem', color: '#64748b' }}>
-                    {msg.sender === 'user' ? 'Patient' : 'MediBrief AI'}:
-                  </strong>
-                  <p style={{ margin: '0.2rem 0 0 0', fontSize: '0.9rem' }}>{msg.text}</p>
-                </div>
-              ))
-            ) : (
-              <p style={{ color: '#94a3b8', fontStyle: 'italic' }}>No transcript recordings available.</p>
-            )}
-          </div>
-        </div>
-
-        <div style={styles.card}>
-          <h3 style={styles.cardTitle}>📎 Uploaded Synthetic Documents</h3>
-          <div style={styles.docList}>
-            {documents && documents.length > 0 ? (
-              documents.map((doc) => (
-                <div key={doc.document_id} style={styles.docItem}>
-                  <div>
-                    <strong style={{ fontSize: '0.9rem', color: '#0f172a' }}>{doc.file_name}</strong>
-                    <div style={{ fontSize: '0.75rem', color: '#64748b' }}>
-                      Status: {doc.extraction_status} | Size: {(doc.file_size_bytes / 1024).toFixed(1)} KB
-                    </div>
-                  </div>
-                  <a href={doc.file_url} target="_blank" rel="noreferrer" style={styles.viewDocLink}>
-                    View Doc ↗
-                  </a>
-                </div>
-              ))
-            ) : (
-              <p style={{ color: '#94a3b8', fontStyle: 'italic' }}>No documents uploaded by patient.</p>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* Section 6: Verification Action Bar */}
-      <div style={styles.verificationBar}>
-        <div>
-          <h3 style={{ margin: 0, fontSize: '1.1rem', color: '#0f172a' }}>
-            {isVerified ? '✓ Brief Verified by Physician' : 'Clinical Verification'}
-          </h3>
-          <p style={{ margin: '0.25rem 0 0 0', fontSize: '0.85rem', color: '#64748b' }}>
-            {isVerified
-              ? 'This consultation brief has been reviewed and verified for clinical records.'
-              : 'Review clinical fields, apply necessary amendments, and confirm verification.'}
-          </p>
-        </div>
-
-        {!isVerified && (
-          <button
-            onClick={handleVerify}
-            disabled={verifying}
-            style={styles.verifyActionBtn}
-          >
-            {verifying ? 'Verifying...' : '✓ Confirm Brief Verification'}
-          </button>
-        )}
-      </div>
-
-      {/* Amendment Editor Modal */}
-      {editingField && (
-        <AmendmentEditor
-          field={editingField}
-          existingAmendment={amendments.find((a) => a.key === editingField.key)}
-          onSaveAmendment={handleSaveAmendment}
-          onCancel={() => setEditingField(null)}
-        />
-      )}
+    <div className="staff-workspace">
+      <div><button type="button" className="staff-button" onClick={onBackToQueue}>Back to queue</button></div>
+      {error && <div className="staff-alert" role="alert">{error.message} <button type="button" className="staff-inline" onClick={() => void refresh(true)}>Retry</button></div>}
+      {detail?.brief ? (
+        <ReviewContent key={[appointmentId, detail.brief.revision, detail.status].join('/')} detail={detail} brief={detail.brief}
+          refresh={() => void refresh(true)} canVerify={!error} onExpired={onSessionExpired} />
+      ) : !error && <p className="staff-card" role="status">{loading ? 'Loading the patient brief…' : 'No shared brief is available for this appointment.'}</p>}
     </div>
   );
-};
+}
 
-const styles: Record<string, React.CSSProperties> = {
-  container: {
-    maxWidth: '1000px',
-    margin: '0 auto',
-    padding: '1rem',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '1.25rem',
-  },
-  centerContainer: {
-    textAlign: 'center',
-    padding: '3rem',
-    color: '#64748b',
-  },
-  header: {
-    display: 'flex',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  backBtn: {
-    padding: '0.5rem 1rem',
-    fontSize: '0.85rem',
-    fontWeight: 600,
-    color: '#0284c7',
-    backgroundColor: '#f0f9ff',
-    border: '1px solid #bae6fd',
-    borderRadius: '8px',
-    cursor: 'pointer',
-  },
-  headerTitleGroup: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: '0.75rem',
-  },
-  title: {
-    fontSize: '1.25rem',
-    fontWeight: 700,
-    color: '#0f172a',
-    margin: 0,
-  },
-  statusBadge: {
-    fontSize: '0.75rem',
-    fontWeight: 700,
-    padding: '0.25rem 0.65rem',
-    borderRadius: '9999px',
-    textTransform: 'uppercase',
-  },
-  sharedBadge: {
-    backgroundColor: '#dcfce7',
-    color: '#15803d',
-    border: '1px solid #86efac',
-  },
-  verifiedBadge: {
-    backgroundColor: '#e0f2fe',
-    color: '#0369a1',
-    border: '1px solid #7dd3fc',
-  },
-  errorBox: {
-    color: '#dc2626',
-    backgroundColor: '#fef2f2',
-    padding: '1rem',
-    borderRadius: '8px',
-    marginBottom: '1rem',
-  },
-  errorBanner: {
-    color: '#dc2626',
-    backgroundColor: '#fef2f2',
-    padding: '0.75rem 1rem',
-    borderRadius: '8px',
-    border: '1px solid #fecaca',
-  },
-  successBanner: {
-    color: '#15803d',
-    backgroundColor: '#f0fdf4',
-    padding: '0.75rem 1rem',
-    borderRadius: '8px',
-    border: '1px solid #bbf7d0',
-    fontWeight: 600,
-  },
-  urgentBanner: {
-    backgroundColor: '#fef2f2',
-    color: '#b91c1c',
-    fontSize: '0.85rem',
-    fontWeight: 700,
-    padding: '0.6rem 1rem',
-    borderRadius: '8px',
-    border: '1px solid #fecaca',
-    textAlign: 'center',
-  },
-  card: {
-    backgroundColor: '#ffffff',
-    borderRadius: '12px',
-    padding: '1.25rem 1.5rem',
-    border: '1px solid #e2e8f0',
-    boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
-  },
-  cardTitle: {
-    fontSize: '1.05rem',
-    fontWeight: 700,
-    color: '#0f172a',
-    marginBottom: '0.75rem',
-    margin: 0,
-  },
-  summaryNarrative: {
-    fontSize: '0.95rem',
-    lineHeight: 1.6,
-    color: '#334155',
-    backgroundColor: '#f8fafc',
-    padding: '1rem',
-    borderRadius: '8px',
-    border: '1px solid #f1f5f9',
-    marginTop: '0.5rem',
-  },
-  metaRow: {
-    display: 'flex',
-    gap: '1.5rem',
-    fontSize: '0.75rem',
-    color: '#64748b',
-    marginTop: '0.75rem',
-  },
-  warningCard: {
-    backgroundColor: '#fffbeb',
-    borderRadius: '12px',
-    padding: '1rem 1.25rem',
-    border: '1px solid #fde68a',
-  },
-  warningTitle: {
-    fontSize: '0.9rem',
-    fontWeight: 700,
-    color: '#b45309',
-    margin: '0 0 0.5rem 0',
-  },
-  warningItem: {
-    fontSize: '0.85rem',
-    color: '#78350f',
-    margin: '0.2rem 0',
-  },
-  tableHeaderGroup: {
-    marginBottom: '1rem',
-  },
-  table: {
-    width: '100%',
-    borderCollapse: 'collapse',
-    textAlign: 'left',
-  },
-  th: {
-    padding: '0.6rem 0.75rem',
-    fontSize: '0.8rem',
-    fontWeight: 700,
-    color: '#64748b',
-    borderBottom: '2px solid #e2e8f0',
-  },
-  tr: {
-    borderBottom: '1px solid #f1f5f9',
-  },
-  tdKey: {
-    padding: '0.6rem 0.75rem',
-    fontSize: '0.875rem',
-    fontWeight: 600,
-    color: '#0f172a',
-    width: '25%',
-  },
-  tdValue: {
-    padding: '0.6rem 0.75rem',
-    fontSize: '0.875rem',
-    color: '#334155',
-    width: '35%',
-  },
-  td: {
-    padding: '0.6rem 0.75rem',
-    fontSize: '0.85rem',
-  },
-  statusPill: {
-    fontSize: '0.75rem',
-    fontWeight: 600,
-    backgroundColor: '#f1f5f9',
-    color: '#475569',
-    padding: '0.2rem 0.5rem',
-    borderRadius: '6px',
-  },
-  sourceBadge: {
-    fontSize: '0.75rem',
-    fontWeight: 600,
-    backgroundColor: '#e0f2fe',
-    color: '#0369a1',
-    padding: '0.2rem 0.5rem',
-    borderRadius: '6px',
-  },
-  amendBtn: {
-    padding: '0.3rem 0.6rem',
-    fontSize: '0.75rem',
-    fontWeight: 600,
-    color: '#0284c7',
-    backgroundColor: '#ffffff',
-    border: '1px solid #0284c7',
-    borderRadius: '6px',
-    cursor: 'pointer',
-  },
-  amendmentCard: {
-    backgroundColor: '#f0f9ff',
-    borderRadius: '12px',
-    padding: '1.25rem',
-    border: '1px solid #bae6fd',
-  },
-  amendmentItem: {
-    backgroundColor: '#ffffff',
-    padding: '0.75rem',
-    borderRadius: '8px',
-    border: '1px solid #e0f2fe',
-    marginTop: '0.5rem',
-  },
-  amendmentHeader: {
-    fontSize: '0.875rem',
-    color: '#0369a1',
-  },
-  amendmentRationale: {
-    fontSize: '0.8rem',
-    color: '#64748b',
-    margin: '0.25rem 0 0 0',
-  },
-  gridTwoCol: {
-    display: 'grid',
-    gridTemplateColumns: '1fr 1fr',
-    gap: '1.25rem',
-  },
-  transcriptList: {
-    maxHeight: '220px',
-    overflowY: 'auto',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '0.5rem',
-    marginTop: '0.5rem',
-  },
-  msgUser: {
-    backgroundColor: '#f0f9ff',
-    padding: '0.5rem 0.75rem',
-    borderRadius: '8px',
-    alignSelf: 'flex-start',
-    maxWidth: '90%',
-  },
-  msgAssistant: {
-    backgroundColor: '#f8fafc',
-    padding: '0.5rem 0.75rem',
-    borderRadius: '8px',
-    alignSelf: 'flex-end',
-    maxWidth: '90%',
-  },
-  docList: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '0.5rem',
-    marginTop: '0.5rem',
-  },
-  docItem: {
-    display: 'flex',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    padding: '0.6rem 0.85rem',
-    backgroundColor: '#f8fafc',
-    borderRadius: '8px',
-    border: '1px solid #e2e8f0',
-  },
-  viewDocLink: {
-    fontSize: '0.8rem',
-    fontWeight: 600,
-    color: '#0284c7',
-    textDecoration: 'none',
-  },
-  verificationBar: {
-    backgroundColor: '#ffffff',
-    borderRadius: '12px',
-    padding: '1.25rem 1.5rem',
-    border: '1px solid #cbd5e1',
-    boxShadow: '0 2px 4px rgba(0,0,0,0.05)',
-    display: 'flex',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  verifyActionBtn: {
-    padding: '0.75rem 1.5rem',
-    fontSize: '0.95rem',
-    fontWeight: 700,
-    color: '#ffffff',
-    backgroundColor: '#16a34a',
-    border: 'none',
-    borderRadius: '8px',
-    cursor: 'pointer',
-    boxShadow: '0 2px 4px rgba(22, 163, 74, 0.2)',
-  },
-};
+interface ReviewContentProps {
+  detail: DoctorAppointmentDetail;
+  brief: Brief;
+  refresh: () => void;
+  onExpired?: () => void;
+  canVerify: boolean;
+}
+
+function ReviewContent({ detail, brief, refresh, canVerify, onExpired }: ReviewContentProps) {
+  const [drafts, setDrafts] = useState<Amendment[]>([]);
+  const [editing, setEditing] = useState<Field | null>(null);
+  const [error, setError] = useState('');
+  const [verifying, setVerifying] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [downloading, setDownloading] = useState('');
+  const retry = useRef<{ body: string; key: string } | null>(null);
+  const verified = detail.status === 'VERIFIED';
+  const amendments = detail.review?.amendments ?? drafts;
+  const uncertain = brief.fields.filter(field => field.status === 'uncertain').map(field => fieldLabel(field.key));
+  const missing = brief.missing_fields.map(fieldLabel);
+
+  function handleError(cause: unknown) {
+    setError(cause instanceof Error ? cause.message : 'The request failed. Please try again.');
+    if (cause instanceof StaffApiError) {
+      if (cause.status === 401) onExpired?.();
+      if ([401, 403, 404, 409].includes(cause.status)) refresh();
+    }
+  }
+
+  function saveAmendment(amendment: Amendment) {
+    setDrafts(current => [...current.filter(item => item.key !== amendment.key), amendment]);
+    setEditing(null);
+  }
+
+  async function verify() {
+    if (verified || verifying || saved || !canVerify) return;
+    setVerifying(true);
+    setError('');
+    const payload = { brief_revision: brief.revision, expected_review_revision: detail.review?.review_revision ?? 0, amendments: drafts };
+    const body = JSON.stringify(payload);
+    if (body !== retry.current?.body) {
+      retry.current = { body, key: Array.from(crypto.getRandomValues(new Uint32Array(4)), n => n.toString(16).padStart(8, '0')).join('') };
+    }
+    try {
+      await sharedApiClient.verifyBrief(detail.appointment_id, payload, retry.current!.key);
+      setSaved(true);
+      refresh();
+    } catch (cause) {
+      handleError(cause);
+    } finally {
+      setVerifying(false);
+    }
+  }
+
+  async function download(doc: DocumentMeta) {
+    setDownloading(doc.id);
+    setError('');
+    try {
+      const blob = await sharedApiClient.downloadDocument(detail.appointment_id, doc.id);
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = doc.original_name;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 30000);
+    } catch (cause) {
+      handleError(cause);
+    } finally {
+      setDownloading('');
+    }
+  }
+
+  return (
+    <>
+      <div className="staff-between staff-page-heading">
+        <div><h1>Consultation brief</h1><p className="staff-muted">Appointment <strong className="staff-token">{detail.token_hint}</strong></p></div>
+        <span className={'staff-badge ' + detail.status.toLowerCase()}>{verified ? 'Physician verified' : 'Shared for review'}</span>
+      </div>
+      {error && <p role="alert" className="staff-alert">{error}</p>}
+      <section className="staff-card staff-summary">
+        <div className="staff-between"><h2>Patient summary</h2><span className="staff-meta">Shared revision {brief.shared_revision ?? brief.revision}</span></div>
+        <p className="staff-narrative">{brief.patient_summary}</p>
+        {(missing.length > 0 || uncertain.length > 0) && (
+          <div className="staff-gaps"><h3>Follow up during consultation</h3>
+            {missing.length > 0 && <p><strong>Missing</strong> {missing.join(', ')}</p>}
+            {uncertain.length > 0 && <p><strong>Uncertain</strong> {uncertain.join(', ')}</p>}
+          </div>
+        )}
+      </section>
+      <section className="staff-card">
+        <h2>Reported details</h2>
+        <ul className="staff-fields">
+          {brief.fields.map(field => {
+            const amendment = amendments.find(item => item.key === field.key);
+            const label = fieldLabel(field.key);
+            const evidence = field.evidence;
+            const source = field.source === 'document_extracted' ? 'Document extraction' : 'Patient reported';
+            const sourceExists = evidence && (evidence.type === 'document'
+              ? detail.documents.some(doc => doc.id === evidence.id)
+              : detail.messages.some(message => message.id === evidence.id));
+            return (
+              <li key={field.key}>
+                <div className="staff-between"><h3>{label}</h3>
+                  {!verified && <button type="button" className="staff-inline" disabled={verifying || saved} aria-label={`Amend ${label.toLowerCase()}`} onClick={() => setEditing(field)}>{amendment ? 'Edit amendment' : 'Amend'}</button>}
+                </div>
+                <p className="staff-field-value">{field.value ?? 'Not reported'}</p>
+                <div className="staff-badges">
+                  <span className="staff-badge">{source}</span><span className="staff-meta">{field.status.charAt(0).toUpperCase() + field.status.slice(1)}</span>
+                  {sourceExists && evidence && <a className="staff-inline" href={'#staff-source-' + evidence.id}>View {evidence.type === 'message' ? 'message' : 'document'}</a>}
+                </div>
+                {evidence?.excerpt && <blockquote>{evidence.excerpt}{evidence.page != null && <cite> · Page {evidence.page}</cite>}</blockquote>}
+                {amendment && <div className="staff-amendment">
+                  <div className="staff-between"><h4>{verified ? 'Physician amendment' : 'Pending amendment'}</h4>
+                    {!verified && <button className="staff-inline" disabled={verifying || saved} onClick={() => setDrafts(items => items.filter(item => item.key !== field.key))}>Remove</button>}</div>
+                  <p>{amendment.value ?? 'Not reported'} <span className="staff-meta">({amendment.status})</span></p>
+                  <p className="staff-muted">Reason · {amendment.rationale}</p>
+                </div>}
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+      <div className="staff-evidence-grid">
+        <section className="staff-card"><h2>Intake transcript</h2>
+          {detail.messages.length ? <ol className="staff-transcript">
+            {detail.messages.map(msg => <li key={msg.id} id={'staff-source-' + msg.id} tabIndex={-1}>
+              <div className="staff-meta">{msg.role === 'patient' ? 'Patient' : 'MediBrief'}{msg.input_mode === 'voice' ? ' · Voice transcript' : ''}</div><p>{msg.text}</p>
+            </li>)}</ol> : <p className="staff-muted">No transcript was recorded.</p>}
+        </section>
+        <section className="staff-card"><h2>Attachments</h2>
+          {detail.documents.length ? <ul className="staff-documents">
+            {detail.documents.map(doc => <li key={doc.id} id={'staff-source-' + doc.id} tabIndex={-1}>
+              <h3>{doc.original_name}</h3>
+              <p className="staff-meta">{Math.max(1, Math.round(doc.size_bytes / 1024))} KB · {doc.extraction_status === 'not_requested' ? 'Attachment only' : doc.extraction_status === 'sample' ? 'Sample extraction' : 'Extraction ' + doc.extraction_status}</p>
+              <button className="staff-button" disabled={Boolean(downloading)} onClick={() => download(doc)}>{downloading === doc.id ? 'Downloading…' : 'Download original'}</button>
+            </li>)}</ul> : <p className="staff-muted">No documents were shared.</p>}
+        </section>
+      </div>
+      <section className="staff-card staff-between staff-verification">
+        <div><h2>{verified ? 'Review verified' : 'Physician verification'}</h2>
+          <p className="staff-muted">{verified && detail.review
+            ? `Verified ${new Date(detail.review.verified_at).toLocaleString()} · Review ${detail.review.review_revision}`
+            : 'Finish your review to save the brief and any amendments.'}</p></div>
+        {!verified && <button className="staff-button primary" disabled={!canVerify || verifying || saved} onClick={verify}>
+          {saved ? 'Verification saved' : verifying ? 'Verifying…' : 'Verify brief'}
+        </button>}
+      </section>
+      {editing && <AmendmentEditor field={editing} label={fieldLabel(editing.key)} existingAmendment={drafts.find(item => item.key === editing.key)}
+        onSaveAmendment={saveAmendment} onCancel={() => setEditing(null)} />}
+    </>
+  );
+}

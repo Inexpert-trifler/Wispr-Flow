@@ -9,9 +9,14 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 MODE: str = os.getenv("MEDIBRIEF_MODE", "demo")
-VOICE_PROVIDER: str = os.getenv("MEDIBRIEF_VOICE_PROVIDER", "browser")
+PUBLIC_ORIGIN: str = os.getenv("PUBLIC_ORIGIN", "")
+VOICE_PROVIDER: str = os.getenv("MEDIBRIEF_VOICE_PROVIDER", "local-whisper")
 AI_PROVIDER: str = os.getenv("MEDIBRIEF_AI_PROVIDER", "rules")
-SUPPORTED_LANGUAGES: list[str] = ["en-IN", "hi-IN", "kn-IN", "mixed"]
+SUPPORTED_LANGUAGES: list[str] = [
+    "en-IN", "hi-IN", "gu-IN", "bn-IN", "te-IN", "mr-IN", "ta-IN", "ur-IN",
+    "kn-IN", "or-IN", "ml-IN", "pa-IN", "as-IN", "mai-IN", "sat-IN", "ks-IN",
+    "ne-IN", "kok-IN", "sd-IN", "doi-IN", "mni-IN", "brx-IN", "sa-IN", "mixed"
+]
 
 DB_PATH: str = os.getenv("MEDIBRIEF_DB_PATH", str(BASE_DIR / "medibrief.db"))
 UPLOAD_DIR: str = os.getenv("MEDIBRIEF_UPLOAD_DIR", str(BASE_DIR / "uploads"))

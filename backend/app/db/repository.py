@@ -30,7 +30,7 @@ from app.schemas import (
     ReviewDetail,
     ReviewAmendment,
 )
-from app.services.questions import get_first_question, CLINICAL_QUESTIONS
+from app.services.questions import get_first_question, CLINICAL_QUESTIONS, URGENT_NOTICES
 from app.services.state_machine import validate_transition
 
 
@@ -115,13 +115,8 @@ def get_appointment_by_id(
         conn.close()
 
 
-def create_session(
-    role: str,
-    appointment_id: Optional[str] = None,
-    ttl_hours: Optional[int] = None,
-    db_path: Optional[str] = None,
-) -> Tuple[str, str]:
-    """Creates a session and returns (raw_session_token, session_id)."""
+def _insert_session(conn, role: str, appointment_id: Optional[str], ttl_hours: Optional[int]) -> Tuple[str, str]:
+    """Store an opaque cookie credential in the caller's transaction."""
     session_id = str(uuid.uuid4())
     raw_token = secrets.token_urlsafe(32)
     credential_hash = hash_token(raw_token)
@@ -137,20 +132,21 @@ def create_session(
     expires_at = (now + timedelta(hours=ttl_hours)).isoformat()
     created_at = now.isoformat()
 
+    conn.execute("""
+        INSERT INTO sessions (id, appointment_id, role, credential_hash, expires_at, created_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+    """, (session_id, appointment_id, role, credential_hash, expires_at, created_at))
+    return raw_token, session_id
+
+
+def create_session(role: str, appointment_id: Optional[str] = None, ttl_hours: Optional[int] = None,
+                   db_path: Optional[str] = None) -> Tuple[str, str]:
     conn = get_connection(db_path)
     try:
         with conn:
-            conn.execute(
-                """
-                INSERT INTO sessions (id, appointment_id, role, credential_hash, expires_at, created_at)
-                VALUES (?, ?, ?, ?, ?, ?)
-                """,
-                (session_id, appointment_id, role, credential_hash, expires_at, created_at),
-            )
+            return _insert_session(conn, role, appointment_id, ttl_hours)
     finally:
         conn.close()
-
-    return raw_token, session_id
 
 
 def get_session_by_token(
@@ -199,7 +195,7 @@ def claim_appointment(
     voice_consent: bool,
     staff_alert_consent: bool,
     db_path: Optional[str] = None,
-) -> IntakeState:
+) -> tuple[IntakeState, str]:
     now = datetime.now(timezone.utc)
     now_iso = now.isoformat()
     first_q = get_first_question(language)
@@ -209,15 +205,18 @@ def claim_appointment(
     conn = get_connection(db_path)
     try:
         with conn:
+            conn.execute("BEGIN IMMEDIATE")
             # 1. Update appointment to INTAKE
-            conn.execute(
+            claimed = conn.execute(
                 """
                 UPDATE appointments
                 SET status = 'INTAKE', claimed_at = ?
-                WHERE id = ?
+                WHERE id = ? AND status = 'ISSUED' AND claimed_at IS NULL AND expires_at > ?
                 """,
-                (now_iso, appointment_id),
+                (now_iso, appointment_id, now_iso),
             )
+            if not claimed.rowcount:
+                raise HTTPException(409, detail={"code": "TOKEN_UNAVAILABLE", "message": "This token has already been claimed or has expired."})
 
             # 2. Insert intake record
             conn.execute(
@@ -266,19 +265,17 @@ def claim_appointment(
                 """,
                 (str(uuid.uuid4()), appointment_id, now_iso),
             )
+            token, _ = _insert_session(conn, "patient", appointment_id, None)
+            state = get_intake_state(appointment_id, existing_conn=conn)
+            return state, token
     finally:
         conn.close()
 
-    state = get_intake_state(appointment_id, db_path=db_path)
-    if not state:
-        raise RuntimeError("Failed to retrieve intake state after claiming appointment.")
-    return state
-
 
 def get_intake_state(
-    appointment_id: str, db_path: Optional[str] = None
+    appointment_id: str, db_path: Optional[str] = None, existing_conn: Optional[sqlite3.Connection] = None,
 ) -> Optional[IntakeState]:
-    conn = get_connection(db_path)
+    conn = existing_conn or get_connection(db_path)
     try:
         appt = conn.execute(
             "SELECT * FROM appointments WHERE id = ?", (appointment_id,)
@@ -361,19 +358,21 @@ def get_intake_state(
         urgent_state = UrgentState(
             flagged=bool(intake["urgent_flag"]),
             acknowledged=bool(intake["urgent_acknowledged"]),
-            message=(
-                "Urgent symptoms detected: If experiencing severe discomfort, chest pain, or trouble breathing, notify clinic staff immediately."
-                if intake["urgent_flag"]
-                else None
-            ),
+            message=URGENT_NOTICES[intake["language"]] if intake["urgent_flag"] else None,
         )
 
+        consents = dict(conn.execute("""
+            SELECT kind, granted FROM consents WHERE appointment_id = ?
+            AND kind IN ('voice_processing', 'staff_alert') ORDER BY created_at, rowid
+        """, (appointment_id,)).fetchall())
         return IntakeState(
             appointment_id=appt["id"],
             token_hint=appt["token_hint"],
             status=appt["status"],
             language=intake["language"],
             revision=intake["revision"],
+            voice_consent=bool(consents.get("voice_processing")),
+            staff_alert_consent=bool(consents.get("staff_alert")),
             question=current_question,
             messages=messages,
             fields=fields,
@@ -381,12 +380,16 @@ def get_intake_state(
             documents=documents,
         )
     finally:
-        conn.close()
+        if existing_conn is None:
+            conn.close()
 
 
 def get_staff_queue(db_path: Optional[str] = None) -> list[QueueItem]:
     conn = get_connection(db_path)
     try:
+        now_iso = datetime.now(timezone.utc).isoformat()
+        with conn:
+            conn.execute("UPDATE appointments SET status = 'EXPIRED' WHERE status = 'ISSUED' AND expires_at <= ?", (now_iso,))
         appts = conn.execute(
             "SELECT * FROM appointments ORDER BY created_at DESC"
         ).fetchall()
@@ -403,7 +406,7 @@ def get_staff_queue(db_path: Optional[str] = None) -> list[QueueItem]:
 
             if intake:
                 updated_at = intake["updated_at"]
-                if intake["urgent_flag"]:
+                if intake["urgent_flag"] and appt["status"] != "WITHDRAWN":
                     # Check if alert consent was explicitly granted or status is shared/verified
                     if appt["status"] in ("SHARED", "VERIFIED"):
                         urgent_alert = True
@@ -437,6 +440,7 @@ def get_staff_queue(db_path: Optional[str] = None) -> list[QueueItem]:
             existing_conn=conn,
         )
 
+        conn.commit()
         return items
     finally:
         conn.close()
@@ -467,6 +471,7 @@ def get_staff_appointment_detail(
                 db_path=db_path,
                 existing_conn=conn,
             )
+            conn.commit()
             raise HTTPException(
                 status_code=403,
                 detail={
@@ -483,6 +488,7 @@ def get_staff_appointment_detail(
                 db_path=db_path,
                 existing_conn=conn,
             )
+            conn.commit()
             raise HTTPException(
                 status_code=403,
                 detail={
@@ -572,6 +578,7 @@ def get_staff_appointment_detail(
             existing_conn=conn,
         )
 
+        conn.commit()
         return StaffAppointmentDetail(
             appointment_id=appt["id"],
             token_hint=appt["token_hint"],
@@ -646,7 +653,6 @@ def record_audit_event(
                 request_id,
             ),
         )
-        existing_conn.commit()
         return
 
     conn = get_connection(db_path)

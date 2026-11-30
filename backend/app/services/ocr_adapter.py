@@ -18,6 +18,7 @@ import time
 from abc import ABC, abstractmethod
 from datetime import datetime, timezone
 from pathlib import Path
+from pypdf import PdfReader
 from typing import Optional, Tuple, Literal
 from fastapi import HTTPException, status
 
@@ -72,19 +73,15 @@ class RuleBasedDocumentAdapter(BaseDocumentExtractionAdapter):
         if not file_path.exists():
             raise FileNotFoundError(f"Document file {file_path} not found.")
 
-        raw_bytes = file_path.read_bytes()
-
-        # Extract textual content from plain text, PDF headers, or synthetic patterns
-        text_content = ""
-        try:
-            # Decode printable ASCII/UTF-8 strings from binary content
-            text_content = raw_bytes.decode("utf-8", errors="ignore")
-        except Exception:
-            text_content = ""
-
-        # Pattern-based field proposals
+        if mime_type != "application/pdf":
+            raise ValueError("Images are available as attachments. Text extraction requires a text-based PDF.")
+        reader = PdfReader(file_path)
+        if reader.is_encrypted or len(reader.pages) > 40:
+            raise ValueError("This PDF cannot be processed by the local text reader.")
+        pages = [page.extract_text() or "" for page in reader.pages]
+        if not any(page.strip() for page in pages):
+            raise ValueError("No selectable text was found in this PDF.")
         proposed_fields: list[Field] = []
-        now_iso = datetime.now(timezone.utc).isoformat()
 
         # Extraction rules for standard clinical documents
         extraction_rules = [
@@ -99,36 +96,24 @@ class RuleBasedDocumentAdapter(BaseDocumentExtractionAdapter):
         ]
 
         for field_key, regex in extraction_rules:
-            match = re.search(regex, text_content, re.IGNORECASE)
-            if match:
-                extracted_val = match.group(1).strip()
-                if extracted_val:
-                    # Detect uncertainty in extracted value
-                    is_uncertain = any(re.search(pat, extracted_val, re.IGNORECASE) for pat in UNCERTAINTY_PATTERNS)
-                    field_status: Literal["known", "unknown", "uncertain"] = "uncertain" if is_uncertain else "known"
+            for page_number, text in enumerate(pages, start=1):
+                match = re.search(regex, text, re.IGNORECASE)
+                if not match:
+                    continue
+                value = match.group(1).strip()[:2000]
+                if not value:
+                    continue
+                uncertain = any(re.search(pattern, value, re.IGNORECASE) for pattern in UNCERTAINTY_PATTERNS)
+                proposed_fields.append(Field(
+                    key=field_key,
+                    value=value,
+                    status="uncertain" if uncertain else "known",
+                    source="document_extracted",
+                    evidence=FieldEvidence(type="document", id=document_id, excerpt=value[:100], page=page_number),
+                ))
+                break
 
-                    excerpt = extracted_val[:100]
-                    ev = FieldEvidence(
-                        type="document",
-                        id=document_id,
-                        excerpt=excerpt,
-                        page=1,
-                    )
-                    proposed_fields.append(
-                        Field(
-                            key=field_key,
-                            value=extracted_val,
-                            status=field_status,
-                            source="document_extracted",
-                            evidence=ev,
-                        )
-                    )
-
-        # Fallback summary if no structured regex matched
-        if not text_content:
-            text_content = f"Binary attachment {file_path.name} ({len(raw_bytes)} bytes)"
-
-        return text_content[:2000], proposed_fields
+        return "\n".join(pages)[:2000], proposed_fields
 
 
 class MockRemoteAIAdapter(BaseDocumentExtractionAdapter):

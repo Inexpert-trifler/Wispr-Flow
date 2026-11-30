@@ -68,6 +68,8 @@ def complete_intake_to_draft(p_client, start_rev=0):
         ("q-medical-history", "No prior chronic conditions"),
         ("q-medications", "Paracetamol 500mg"),
         ("q-allergies", "No known drug allergies"),
+        ("q-prior-treatments", "Rested yesterday"),
+        ("q-concerns", "No other concerns"),
     ]
     rev = start_rev
     for q_id, text in answers:

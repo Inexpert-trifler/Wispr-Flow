@@ -3,7 +3,10 @@
  * Strictly aligned with project-kit/_ai_workspace/08_API_CONTRACTS.md and 07_DATA_MODELS.md
  */
 
-export type Language = 'en-IN' | 'hi-IN' | 'kn-IN' | 'mixed';
+export type Language =
+  | 'en-IN' | 'hi-IN' | 'gu-IN' | 'bn-IN' | 'te-IN' | 'mr-IN' | 'ta-IN' | 'ur-IN'
+  | 'kn-IN' | 'or-IN' | 'ml-IN' | 'pa-IN' | 'as-IN' | 'mai-IN' | 'sat-IN' | 'ks-IN'
+  | 'ne-IN' | 'kok-IN' | 'sd-IN' | 'doi-IN' | 'mni-IN' | 'brx-IN' | 'sa-IN' | 'mixed';
 
 export type FieldStatus = 'known' | 'unknown' | 'uncertain';
 export type FieldSource = 'patient_reported' | 'document_extracted';
@@ -60,6 +63,8 @@ export interface IntakeState {
   status: 'ISSUED' | 'INTAKE' | 'DRAFT' | 'CONFIRMED' | 'SHARED' | 'VERIFIED' | 'WITHDRAWN' | 'EXPIRED';
   language: Language;
   revision: number;
+  voice_consent?: boolean;
+  staff_alert_consent?: boolean;
   question: Question | null;
   messages: Message[];
   fields: Field[];

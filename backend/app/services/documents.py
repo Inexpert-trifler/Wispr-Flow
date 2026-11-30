@@ -91,8 +91,10 @@ def upload_patient_document(
     request_hash = f"{expected_revision}:{content_sha256}"
 
     conn = get_connection(db_path)
+    storage_path = None
     try:
         with conn:
+            conn.execute("BEGIN IMMEDIATE")
             # 4. Check Idempotency Record
             if idempotency_key:
                 cached = conn.execute(
@@ -232,34 +234,22 @@ def upload_patient_document(
                 size_bytes=len(file_content),
                 extraction_status="not_requested",
             )
-    finally:
-        conn.close()
-
-    updated_state = get_intake_state(appointment_id, db_path=db_path)
-    if not updated_state:
-        raise RuntimeError("Failed to retrieve updated intake state after document upload.")
-
-    response_data = DocumentUploadResponse(
-        document=doc_meta,
-        state=updated_state,
-    )
-
-    # 10. Store Idempotency Record if key provided
-    if idempotency_key:
-        save_conn = get_connection(db_path)
-        try:
-            with save_conn:
-                save_conn.execute(
-                    """
+            response_data = DocumentUploadResponse(
+                document=doc_meta,
+                state=get_intake_state(appointment_id, existing_conn=conn),
+            )
+            if idempotency_key:
+                conn.execute("""
                     INSERT INTO idempotency_records (session_id, route, key, request_hash, response_status, response_json, created_at)
                     VALUES (?, '/patient/documents', ?, ?, 201, ?, ?)
-                    """,
-                    (session_id, idempotency_key, request_hash, json.dumps(response_data.model_dump()), now_iso),
-                )
-        finally:
-            save_conn.close()
-
-    return response_data
+                """, (session_id, idempotency_key, request_hash, response_data.model_dump_json(), now_iso))
+        return response_data
+    except Exception:
+        if storage_path is not None:
+            storage_path.unlink(missing_ok=True)
+        raise
+    finally:
+        conn.close()
 
 
 def get_patient_document_file(

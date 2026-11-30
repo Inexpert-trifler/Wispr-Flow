@@ -1,3 +1,4 @@
+import './patient.css';
 /**
  * MediBrief AI - Patient Experience Feature Module
  * Owned by: Saransh (Gemini)
@@ -7,7 +8,7 @@
 
 export * from './types';
 export * from './api';
-export * from './locales';
+export * from './locales.ts';
 
 // Screens
 export { Onboarding } from './Onboarding';

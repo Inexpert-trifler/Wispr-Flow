@@ -1,5 +1,33 @@
 import React from 'react';
-import { Language } from '../types';
+import { LOCALES } from '../locales.ts';
+import type { Language } from '../types';
+
+const languages: [Language, string, string][] = [
+  ['gu-IN', 'ગુજરાતી', 'Gujarati'],
+  ['hi-IN', 'हिन्दी', 'Hindi'],
+  ['en-IN', 'English', 'English'],
+  ['bn-IN', 'বাংলা', 'Bengali'],
+  ['te-IN', 'తెలుగు', 'Telugu'],
+  ['mr-IN', 'मराठी', 'Marathi'],
+  ['ta-IN', 'தமிழ்', 'Tamil'],
+  ['ur-IN', 'اردو', 'Urdu'],
+  ['kn-IN', 'ಕನ್ನಡ', 'Kannada'],
+  ['or-IN', 'ଓଡ଼ିଆ', 'Odia'],
+  ['ml-IN', 'മലയാളം', 'Malayalam'],
+  ['pa-IN', 'ਪੰਜਾਬੀ', 'Punjabi'],
+  ['as-IN', 'অসমীয়া', 'Assamese'],
+  ['mai-IN', 'मैथिली', 'Maithili'],
+  ['sat-IN', 'ᱥᱟᱱတာᱞᱤ', 'Santali'],
+  ['ks-IN', 'कॉशुर', 'Kashmiri'],
+  ['ne-IN', 'नेपाली', 'Nepali'],
+  ['kok-IN', 'कोंकणी', 'Konkani'],
+  ['sd-IN', 'सिंधी', 'Sindhi'],
+  ['doi-IN', 'डोगरी', 'Dogri'],
+  ['mni-IN', 'মৈতৈলোન્', 'Manipuri'],
+  ['brx-IN', 'बड़ो', 'Bodo'],
+  ['sa-IN', 'संस्कृतम्', 'Sanskrit'],
+  ['mixed', 'Mixed', 'Hindi + English'],
+];
 
 interface LanguageSelectorProps {
   value: Language;
@@ -7,47 +35,14 @@ interface LanguageSelectorProps {
   disabled?: boolean;
 }
 
-interface LanguageOption {
-  code: Language;
-  label: string;
-  nativeLabel: string;
-}
-
-const LANGUAGES: LanguageOption[] = [
-  { code: 'en-IN', label: 'English', nativeLabel: 'English (India)' },
-  { code: 'hi-IN', label: 'Hindi', nativeLabel: 'हिन्दी' },
-  { code: 'kn-IN', label: 'Kannada', nativeLabel: 'ಕನ್ನಡ' },
-  { code: 'mixed', label: 'Hinglish / Mixed', nativeLabel: 'Mixed (English + Hindi)' },
-];
-
-export const LanguageSelector: React.FC<LanguageSelectorProps> = ({
-  value,
-  onChange,
-  disabled = false,
-}) => {
-  return (
-    <div className="patient-language-selector" role="group" aria-label="Select Consultation Language">
-      <label className="patient-field-label" id="language-select-label">
-        Preferred Language / भाषा चुनें
-      </label>
-      <div className="patient-language-grid">
-        {LANGUAGES.map((lang) => {
-          const isSelected = value === lang.code;
-          return (
-            <button
-              key={lang.code}
-              type="button"
-              className={`patient-lang-button ${isSelected ? 'active' : ''}`}
-              onClick={() => onChange(lang.code)}
-              disabled={disabled}
-              aria-pressed={isSelected}
-            >
-              <span className="lang-native">{lang.nativeLabel}</span>
-              <span className="lang-code">{lang.label}</span>
-            </button>
-          );
-        })}
-      </div>
+export function LanguageSelector({ value, onChange, disabled }: LanguageSelectorProps) {
+  return <fieldset className="patient-language-selector" disabled={disabled}>
+    <legend>{LOCALES[value].selectLanguage}</legend>
+    <div className="patient-language-grid">
+      {languages.map(([code, name, description]) => <label key={code} className="patient-lang-option">
+        <input type="radio" name="check-in-language" value={code} checked={value === code} onChange={() => onChange(code)} />
+        <span className="lang-choice"><span lang={code === 'mixed' ? 'en' : code}>{name}</span>{description !== name && <small>{description}</small>}</span>
+      </label>)}
     </div>
-  );
-};
+  </fieldset>;
+}

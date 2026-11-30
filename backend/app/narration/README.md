@@ -1,0 +1,3 @@
+The eight English intake questions use Piper's LJSpeech high-quality female voice. The source recordings for the voice model come from the public-domain LJ Speech Dataset. [Voice model and credits](https://huggingface.co/rhasspy/piper-voices/blob/main/en/en_US/ljspeech/high/MODEL_CARD).
+
+Each WAV contains the exact English prompt in `app/services/questions.py`. The filename includes the first 12 hexadecimal digits of the SHA-256 digest of the UTF-8 prompt. An edited prompt automatically uses system narration until its audio is regenerated. The current clips use Piper 1.8, 22.05 kHz mono and a length scale of 1.04.

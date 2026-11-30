@@ -119,7 +119,7 @@ def test_full_question_progression_transitions_to_draft(client):
     # All questions completed -> question is None and status is DRAFT
     assert state["question"] is None
     assert state["status"] == "DRAFT"
-    assert len(state["fields"]) == 6
+    assert len(state["fields"]) == 8
 
 
 # --- 2. Skip Logic & Unknown Status ---

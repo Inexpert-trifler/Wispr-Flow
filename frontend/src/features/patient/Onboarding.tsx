@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
-import { Language, IntakeState } from './types';
+import React, { useEffect, useState } from 'react';
+import { IntakeState, Language } from './types';
 import { defaultPatientClient, PatientApiClient } from './api';
+import { LOCALES } from './locales.ts';
 import { LanguageSelector } from './components/LanguageSelector';
 import { SyntheticNotice } from './components/SyntheticNotice';
 import { ConsentControls } from './components/ConsentControls';
@@ -11,232 +12,70 @@ export interface OnboardingProps {
   onSessionClaimed: (state: IntakeState) => void;
 }
 
-export const Onboarding: React.FC<OnboardingProps> = ({
-  apiClient = defaultPatientClient,
-  initialToken = '',
-  onSessionClaimed,
-}) => {
-  // Query param parsing for ?token=... (e.g. from clinic QR codes)
-  const [token, setToken] = useState<string>(initialToken);
+export function Onboarding({ apiClient = defaultPatientClient, initialToken, onSessionClaimed }: OnboardingProps) {
+  const [token, setToken] = useState(() => initialToken || new URLSearchParams(window.location.search).get('token')?.trim() || '');
   const [language, setLanguage] = useState<Language>('en-IN');
-  const [noticeAccepted, setNoticeAccepted] = useState<boolean>(false);
-  const [voiceConsent, setVoiceConsent] = useState<boolean>(true);
-  const [staffAlertConsent, setStaffAlertConsent] = useState<boolean>(true);
-
-  // Status & loading states
-  const [loading, setLoading] = useState<boolean>(false);
-  const [checkingSession, setCheckingSession] = useState<boolean>(true);
-  const [existingSession, setExistingSession] = useState<IntakeState | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [fixtureMode, setFixtureMode] = useState<boolean>(apiClient.isFixtureMode());
-
-  // Check URL query parameters and active sessions on mount
+  const [notice, setNotice] = useState(false);
+  const [voice, setVoice] = useState(false);
+  const [alert, setAlert] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [checking, setChecking] = useState(true);
+  const [session, setSession] = useState<IntakeState | null>(null);
+  const [error, setError] = useState('');
+  const t = LOCALES[language];
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const params = new URLSearchParams(window.location.search);
-      const queryToken = params.get('token');
-      if (queryToken && !token) {
-        setToken(queryToken.trim());
-      }
-    }
-
-    // Attempt to resume existing active session if available
-    let isMounted = true;
-    apiClient
-      .getActiveSession()
-      .then((session) => {
-        if (isMounted && session) {
-          setExistingSession(session);
-        }
-      })
-      .catch(() => {
-        // No active session or backend offline
-      })
-      .finally(() => {
-        if (isMounted) setCheckingSession(false);
-      });
-
-    return () => {
-      isMounted = false;
-    };
+    let current = true;
+    apiClient.getActiveSession().then(s => { if (current) { setSession(s); if (s) setLanguage(s.language); } })
+      .catch(e => { if (current) setError(e.message); }).finally(() => { if (current) setChecking(false); });
+    return () => { current = false; };
   }, [apiClient]);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-
-    const cleanToken = token.trim();
-    if (!cleanToken) {
-      setError('Please enter your appointment token from hospital staff.');
-      return;
-    }
-
-    if (!noticeAccepted) {
-      setError('You must read and accept the synthetic prototype safety notice to proceed.');
-      return;
-    }
-
-    setLoading(true);
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    if (busy || !notice || !token.trim()) return;
+    setBusy(true);
+    setError('');
     try {
-      apiClient.setFixtureMode(fixtureMode);
-      const intakeState = await apiClient.claimSession({
-        token: cleanToken,
-        language,
-        notice_accepted: true,
-        voice_consent: voiceConsent,
-        staff_alert_consent: staffAlertConsent,
-      });
-
-      // Clear token from browser URL without page reload for patient privacy
-      if (typeof window !== 'undefined' && window.history && window.history.replaceState) {
-        const cleanUrl = window.location.pathname;
-        window.history.replaceState({}, document.title, cleanUrl);
-      }
-
-      onSessionClaimed(intakeState);
-    } catch (err: any) {
-      setError(err.message || 'Unable to claim appointment token. Please check the code or contact staff.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleResume = () => {
-    if (existingSession) {
-      onSessionClaimed(existingSession);
-    }
-  };
-
-  const handleStartNew = async () => {
-    await apiClient.logout().catch(() => {});
-    setExistingSession(null);
-  };
-
-  if (checkingSession) {
-    return (
-      <div className="patient-container loading-container" role="status" aria-live="polite">
-        <div className="spinner" />
-        <p>Checking active consultation session...</p>
-      </div>
-    );
+      const claimed = await apiClient.claimSession({ token: token.trim(), language, notice_accepted: true, voice_consent: voice, staff_alert_consent: alert });
+      const url = new URL(window.location.href);
+      url.searchParams.delete('token');
+      window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+      onSessionClaimed(claimed);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Unable to start your check-in.');
+    } finally { setBusy(false); }
   }
 
-  return (
-    <div className="patient-container">
-      {/* Header */}
-      <header className="patient-header">
-        <div className="patient-brand">
-          <span className="brand-logo" aria-hidden="true">🩺</span>
-          <div>
-            <h1 className="patient-title">MediBrief AI</h1>
-            <p className="patient-subtitle">Voice-first Pre-Consultation Assistant</p>
-          </div>
-        </div>
+  async function endSession() {
+    setBusy(true);
+    try { await apiClient.logout(); setSession(null); setError(''); }
+    catch (e) { setError(e instanceof Error ? e.message : 'Unable to end your session.'); }
+    finally { setBusy(false); }
+  }
 
-        {/* Demo / Fixture Mode Indicator & Switch */}
-        <div className="fixture-badge-wrapper">
-          <span className={`fixture-badge ${fixtureMode ? 'badge-demo' : 'badge-live'}`}>
-            {fixtureMode ? '🛠️ DEMO FIXTURE MODE' : '🟢 LIVE API MODE'}
-          </span>
-          <button
-            type="button"
-            className="text-toggle-btn"
-            onClick={() => {
-              const next = !fixtureMode;
-              setFixtureMode(next);
-              apiClient.setFixtureMode(next);
-            }}
-          >
-            Switch to {fixtureMode ? 'Live API' : 'Fixture Mode'}
-          </button>
-        </div>
-      </header>
-
-      {/* Existing Session Resume Alert */}
-      {existingSession && (
-        <div className="patient-resume-banner" role="alert">
-          <div>
-            <strong>Active Session Found / सक्रिय सत्र उपलब्ध है</strong>
-            <p>
-              Appointment Token: <code>{existingSession.token_hint}</code> | Status: {existingSession.status}
-            </p>
-          </div>
-          <div className="resume-actions">
-            <button type="button" className="btn-primary-small" onClick={handleResume}>
-              Resume Intake / जारी रखें
-            </button>
-            <button type="button" className="btn-secondary-small" onClick={handleStartNew}>
-              Start New / नया शुरू करें
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Onboarding Form */}
-      <form className="patient-onboarding-form" onSubmit={handleSubmit} noValidate>
-        {/* Error Alert */}
-        {error && (
-          <div className="patient-error-banner" role="alert">
-            <span className="error-icon" aria-hidden="true">🚫</span>
-            <div className="error-content">
-              <strong>Error / त्रुटि</strong>
-              <p>{error}</p>
-            </div>
-          </div>
-        )}
-
-        {/* Token Input */}
-        <div className="patient-form-group">
-          <label htmlFor="appointment-token" className="patient-field-label">
-            Appointment Token / अपॉइंटमेंट टोकन <span className="required-star">*</span>
-          </label>
-          <input
-            id="appointment-token"
-            type="text"
-            className="patient-text-input"
-            value={token}
-            onChange={(e) => setToken(e.target.value)}
-            placeholder="e.g. DEMO-1234 or paste staff token"
-            autoComplete="off"
-            disabled={loading}
-            required
-            aria-describedby="token-help"
-          />
-          <span id="token-help" className="field-help-text">
-            Received from reception staff or scanned from your clinic QR code.
-          </span>
-        </div>
-
-        {/* Language Selection */}
-        <LanguageSelector value={language} onChange={setLanguage} disabled={loading} />
-
-        {/* Synthetic Safety Notice */}
-        <SyntheticNotice
-          checked={noticeAccepted}
-          onChange={setNoticeAccepted}
-          disabled={loading}
-        />
-
-        {/* Optional Consents */}
-        <ConsentControls
-          voiceConsent={voiceConsent}
-          onVoiceConsentChange={setVoiceConsent}
-          staffAlertConsent={staffAlertConsent}
-          onStaffAlertConsentChange={setStaffAlertConsent}
-          disabled={loading}
-        />
-
-        {/* Action Button */}
-        <div className="patient-actions">
-          <button
-            type="submit"
-            className="patient-btn-submit"
-            disabled={loading || !noticeAccepted || !token.trim()}
-          >
-            {loading ? 'Validating Token...' : 'Start Consultation / परामर्श शुरू करें →'}
-          </button>
-        </div>
-      </form>
+  return <section className="patient-container patient-access-card" lang={language === 'mixed' ? 'en-IN' : language}>
+    <div className="patient-card-heading">
+      <h2>{session ? t.resumeBannerTitle : t.title}</h2>
+      <p>{session ? `${t.tokenLabel} · ${session.token_hint}` : t.formIntro}</p>
     </div>
-  );
-};
+    {apiClient.isFixtureMode() && <p className="patient-note">Local fixture demonstration</p>}
+    {error && <p role="alert" className="patient-error-banner">{error}</p>}
+    {session ? <div className="patient-actions">
+      <button className="patient-btn-submit" onClick={() => onSessionClaimed(session)} disabled={busy}>{t.resumeBtn}</button>
+      <button className="patient-btn-secondary" onClick={endSession} disabled={busy}>{t.startNewBtn}</button>
+    </div> : <form onSubmit={submit} className="patient-onboarding-form">
+      <div className="patient-form-group">
+        <label htmlFor="appointment-token" className="patient-field-label">{t.tokenLabel}</label>
+        <div className="token-input-wrap">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="M3 6h18v4a2 2 0 0 0 0 4v4H3v-4a2 2 0 0 0 0-4V6Z"/><path strokeDasharray="2 2" d="M15.5 7.5v9"/></svg>
+          <input id="appointment-token" required value={token} onChange={e => setToken(e.target.value)} autoCapitalize="none" autoCorrect="off" spellCheck={false} autoComplete="off" placeholder={t.tokenPlaceholder} disabled={busy} aria-describedby="token-help" />
+        </div>
+        <small id="token-help">{t.tokenHelp}</small>
+      </div>
+      <LanguageSelector value={language} onChange={setLanguage} disabled={busy} />
+      <SyntheticNotice language={language} checked={notice} onChange={setNotice} disabled={busy} />
+      <ConsentControls language={language} voiceConsent={voice} onVoiceConsentChange={setVoice} staffAlertConsent={alert} onStaffAlertConsentChange={setAlert} disabled={busy} />
+      <button type="submit" className="patient-btn-submit" disabled={checking || busy || !notice || !token.trim()}>{busy ? '…' : t.startBtn}</button>
+    </form>}
+  </section>;
+}

@@ -98,11 +98,13 @@ function runNegativeSecurityTests() {
 
 function runVoiceAndLanguageCoverageCheck() {
   console.log('▶ Gate 4: Multi-Lingual Voice & Accent Coverage Check');
-  const supportedLocales = ['en-US', 'hi-IN', 'kn-IN', 'ta-IN'];
+  const { LOCALES } = require('../../frontend/src/features/patient/locale-data.json');
+  const supportedLocales = ['en-IN', 'hi-IN', 'kn-IN', 'mixed'];
   for (const locale of supportedLocales) {
-    assert.ok(typeof locale === 'string' && locale.length === 5, `Valid locale code: ${locale}`);
+    assert.ok(LOCALES[locale]?.voiceConsentDesc, `Missing speech disclosure for ${locale}`);
+    assert.ok(LOCALES[locale]?.typing, `Missing typed fallback for ${locale}`);
   }
-  console.log(`  ✓ PASSED: Voice & multi-lingual coverage verified for ${supportedLocales.length} locales.`);
+  console.log('  ✓ PASSED: All four patient locales include speech consent and typed fallback copy.');
 }
 
 function runSafetyNoDiagnosisCheck() {

@@ -4,14 +4,13 @@ Strictly aligned with project-kit/_ai_workspace/08_API_CONTRACTS.md and 07_DATA_
 Conservative, evidence-grounded field capture; no diagnosis or prescription.
 """
 
-import json
 import secrets
 import uuid
 from datetime import datetime, timezone
 from typing import Optional, Tuple
 from fastapi import HTTPException, status
-import app.config as config
 from app.db.schema import get_connection
+from app.db.replay import request_hash, read_receipt, save_receipt
 from app.db.repository import get_intake_state, record_audit_event
 from app.schemas import (
     IntakeState,
@@ -19,11 +18,8 @@ from app.schemas import (
     SkipQuestionRequest,
     UrgentAckRequest,
     Question,
-    Field,
-    FieldEvidence,
 )
 from app.services.questions import CLINICAL_QUESTIONS
-from app.services.state_machine import validate_transition
 
 URGENT_KEYWORDS = [
     "chest pain",
@@ -38,6 +34,32 @@ URGENT_KEYWORDS = [
     "unconscious",
     "heavy bleeding",
     "severe dizziness",
+    "chhati mein dard",
+    "seene mein dard",
+    "सीने में दर्द",
+    "छाती में दर्द",
+    "सांस लेने में दिक्कत",
+    "साँस लेने में तकलीफ",
+    "सांस फूल",
+    "છાતીમાં દુખાવો",
+    "છાતી માં દુખાવો",
+    "શ્વાસ લેવામાં તકલીફ",
+    "શ્વાસ ચડવો",
+    "બેભાન",
+    "ચક્કર આવવા",
+    "છાતીમાં દર્દ",
+    "বুকের ব্যথা",
+    "শ্বাসকষ্ট",
+    "గుండె నెప్పి",
+    "శ్వాస తీసుకోవడంలో ఇబ్బంది",
+    "छातीत दुखणे",
+    "दम लागणे",
+    "நெஞ்சு வலி",
+    "மூச்சுத்திணறல்",
+    "ಎದೆ ನೋವು",
+    "ಎದೆನೋವು",
+    "ಉಸಿರಾಟದ ತೊಂದರೆ",
+    "ಉಸಿರಾಡಲು ತೊಂದರೆ",
 ]
 
 UNCERTAIN_KEYWORDS = [
@@ -53,6 +75,23 @@ UNCERTAIN_KEYWORDS = [
     "cant remember",
     "can't remember",
     "perhaps",
+    "पता नहीं",
+    "शायद",
+    "याद नहीं",
+    "ખબર નથી",
+    "ચોક્કસ નથી",
+    "યાદ નથી",
+    "કદાચ",
+    "জানা নেই",
+    "মনে নেই",
+    "తెలియదు",
+    "గుర్తులేదు",
+    "माहित नाही",
+    "आठवत नाही",
+    "தெரியவில்லை",
+    "ಗೊತ್ತಿಲ್ಲ",
+    "ಬಹುಶಃ",
+    "ನೆನಪಿಲ್ಲ",
 ]
 
 
@@ -64,6 +103,21 @@ def check_urgent_symptoms(text: str) -> bool:
 def check_uncertainty(text: str) -> bool:
     lower = text.lower()
     return any(kw in lower for kw in UNCERTAIN_KEYWORDS)
+
+
+def require_voice_consent(conn, appointment_id: str, input_mode: str) -> None:
+    if input_mode == "voice":
+        consent = conn.execute("""
+            SELECT granted FROM consents WHERE appointment_id = ? AND kind = 'voice_processing'
+            ORDER BY created_at DESC, rowid DESC LIMIT 1
+        """, (appointment_id,)).fetchone()
+        if not consent or not consent["granted"]:
+            raise HTTPException(403, detail={"code": "VOICE_CONSENT_REQUIRED", "message": "Voice input requires consent. You can type your answer."})
+
+
+def require_urgent_acknowledgement(intake) -> None:
+    if intake["urgent_flag"] and not intake["urgent_acknowledged"]:
+        raise HTTPException(409, detail={"code": "URGENT_UNACKNOWLEDGED", "message": "Please acknowledge the staff-contact notice before continuing."})
 
 
 def get_question_by_id(language: str, question_id: str) -> Optional[Question]:
@@ -105,6 +159,12 @@ def submit_patient_answer(
     conn = get_connection(db_path)
     try:
         with conn:
+            conn.execute("BEGIN IMMEDIATE")
+            route = "/patient/messages"
+            fingerprint = request_hash(req)
+            replay = read_receipt(conn, appointment_id, route, req.client_request_id, fingerprint, IntakeState)
+            if replay is not None:
+                return replay
             # 1. Fetch current appointment and intake
             appt = conn.execute(
                 "SELECT * FROM appointments WHERE id = ?", (appointment_id,)
@@ -124,32 +184,7 @@ def submit_patient_answer(
                     detail={"code": "INTAKE_NOT_FOUND", "message": "Intake not found."},
                 )
 
-            # 2. Check Idempotency / Retry via client_request_id
-            existing_msg = conn.execute(
-                """
-                SELECT * FROM messages
-                WHERE appointment_id = ? AND client_request_id = ?
-                """,
-                (appointment_id, req.client_request_id),
-            ).fetchone()
-
-            if existing_msg:
-                # Same payload -> return current intake state idempotently
-                if (
-                    existing_msg["question_id"] == req.question_id
-                    and existing_msg["text"] == clean_text
-                ):
-                    state = get_intake_state(appointment_id, db_path=db_path)
-                    if state:
-                        return state
-                # Conflicting payload
-                raise HTTPException(
-                    status_code=status.HTTP_409_CONFLICT,
-                    detail={
-                        "code": "IDEMPOTENCY_CONFLICT",
-                        "message": "A message with this client_request_id already exists with different content.",
-                    },
-                )
+            require_voice_consent(conn, appointment_id, req.input_mode)
 
             # 3. Revision Check
             if req.expected_revision != intake["revision"]:
@@ -160,6 +195,8 @@ def submit_patient_answer(
                         "message": "Reload and confirm the current brief.",
                     },
                 )
+
+            require_urgent_acknowledgement(intake)
 
             # 4. Question Validation
             if not intake["question_id"] or req.question_id != intake["question_id"]:
@@ -267,10 +304,10 @@ def submit_patient_answer(
                 """
                 UPDATE intakes
                 SET question_id = ?, revision = revision + 1,
-                    urgent_flag = ?, updated_at = ?
+                    urgent_flag = ?, urgent_acknowledged = ?, updated_at = ?
                 WHERE appointment_id = ?
                 """,
-                (next_q_id, new_urgent_flag, now_iso, appointment_id),
+                (next_q_id, new_urgent_flag, 0 if is_urgent else intake["urgent_acknowledged"], now_iso, appointment_id),
             )
 
             # 10. Minimal audit log
@@ -281,13 +318,11 @@ def submit_patient_answer(
                 target_id=msg_id,
                 existing_conn=conn,
             )
+            state = get_intake_state(appointment_id, existing_conn=conn)
+            save_receipt(conn, appointment_id, route, req.client_request_id, fingerprint, state)
+            return state
     finally:
         conn.close()
-
-    state = get_intake_state(appointment_id, db_path=db_path)
-    if not state:
-        raise RuntimeError("Failed to retrieve intake state after submitting answer.")
-    return state
 
 
 def skip_patient_question(
@@ -298,6 +333,12 @@ def skip_patient_question(
     conn = get_connection(db_path)
     try:
         with conn:
+            conn.execute("BEGIN IMMEDIATE")
+            route = "/patient/skip"
+            fingerprint = request_hash(req)
+            replay = read_receipt(conn, appointment_id, route, req.client_request_id, fingerprint, IntakeState)
+            if replay is not None:
+                return replay
             # 1. Fetch current appointment and intake
             appt = conn.execute(
                 "SELECT * FROM appointments WHERE id = ?", (appointment_id,)
@@ -326,6 +367,8 @@ def skip_patient_question(
                         "message": "Reload and confirm the current brief.",
                     },
                 )
+
+            require_urgent_acknowledgement(intake)
 
             # 3. Question Validation & Skippable Gate
             if not intake["question_id"] or req.question_id != intake["question_id"]:
@@ -410,13 +453,11 @@ def skip_patient_question(
                 target_id=req.question_id,
                 existing_conn=conn,
             )
+            state = get_intake_state(appointment_id, existing_conn=conn)
+            save_receipt(conn, appointment_id, route, req.client_request_id, fingerprint, state)
+            return state
     finally:
         conn.close()
-
-    state = get_intake_state(appointment_id, db_path=db_path)
-    if not state:
-        raise RuntimeError("Failed to retrieve intake state after skipping question.")
-    return state
 
 
 def acknowledge_urgent_warning(
@@ -427,6 +468,7 @@ def acknowledge_urgent_warning(
     conn = get_connection(db_path)
     try:
         with conn:
+            conn.execute("BEGIN IMMEDIATE")
             intake = conn.execute(
                 "SELECT * FROM intakes WHERE appointment_id = ?", (appointment_id,)
             ).fetchone()
@@ -445,6 +487,8 @@ def acknowledge_urgent_warning(
                     },
                 )
 
+            if not intake["urgent_flag"]:
+                raise HTTPException(409, detail={"code": "NO_URGENT_NOTICE", "message": "There is no staff-contact notice to acknowledge."})
             now_iso = datetime.now(timezone.utc).isoformat()
             conn.execute(
                 """

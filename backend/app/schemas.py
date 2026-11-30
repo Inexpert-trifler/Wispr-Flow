@@ -6,7 +6,11 @@ Strictly aligned with project-kit/_ai_workspace/08_API_CONTRACTS.md and 07_DATA_
 from typing import Literal, Optional
 from pydantic import BaseModel, Field as PydanticField
 
-Language = Literal["en-IN", "hi-IN", "kn-IN", "mixed"]
+Language = Literal[
+    "en-IN", "hi-IN", "gu-IN", "bn-IN", "te-IN", "mr-IN", "ta-IN", "ur-IN",
+    "kn-IN", "or-IN", "ml-IN", "pa-IN", "as-IN", "mai-IN", "sat-IN", "ks-IN",
+    "ne-IN", "kok-IN", "sd-IN", "doi-IN", "mni-IN", "brx-IN", "sa-IN", "mixed"
+]
 FieldStatus = Literal["known", "unknown", "uncertain"]
 FieldSource = Literal["patient_reported", "document_extracted"]
 EvidenceType = Literal["message", "document"]
@@ -67,6 +71,8 @@ class IntakeState(BaseModel):
     status: AppointmentStatus
     language: Language
     revision: int
+    voice_consent: bool = False
+    staff_alert_consent: bool = False
     question: Optional[Question] = None
     messages: list[Message] = []
     fields: list[Field] = []
@@ -162,13 +168,13 @@ class SubmitAnswerRequest(BaseModel):
     text: str
     input_mode: Literal["voice", "text"]
     expected_revision: int
-    client_request_id: str
+    client_request_id: str = PydanticField(min_length=1, max_length=200)
 
 
 class SkipQuestionRequest(BaseModel):
     question_id: str
     expected_revision: int
-    client_request_id: str
+    client_request_id: str = PydanticField(min_length=1, max_length=200)
 
 
 class UrgentAckRequest(BaseModel):
@@ -181,7 +187,7 @@ class CorrectionRequest(BaseModel):
     status: FieldStatus
     input_mode: Literal["voice", "text"]
     expected_revision: int
-    client_request_id: str
+    client_request_id: str = PydanticField(min_length=1, max_length=200)
 
 
 class ConfirmBriefRequest(BaseModel):

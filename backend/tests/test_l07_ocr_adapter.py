@@ -29,21 +29,36 @@ from app.services.ocr_adapter import (
 from app.main import app
 
 
-SAMPLE_PRESCRIPTION_TEXT = (
-    b"%PDF-1.4\n"
-    b"Prescription: Paracetamol 500mg twice daily\n"
-    b"Medical History: Type 2 Diabetes\n"
-    b"Allergies: Penicillin\n"
-    b"Reason for visit: High grade fever with chills\n"
-    b"%%EOF"
-)
+def make_text_pdf(*pages):
+    from pypdf import PdfWriter
+    from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
-SAMPLE_UNCERTAIN_DOC_TEXT = (
-    b"%PDF-1.4\n"
-    b"Diagnosis: Possible viral fever rule out dengue\n"
-    b"Medications: Oral rehydration salts\n"
-    b"%%EOF"
-)
+    writer = PdfWriter()
+    font = DictionaryObject({
+        NameObject("/Type"): NameObject("/Font"), NameObject("/Subtype"): NameObject("/Type1"),
+        NameObject("/BaseFont"): NameObject("/Helvetica"),
+    })
+    for lines in pages:
+        page = writer.add_blank_page(width=612, height=792)
+        page[NameObject("/Resources")] = DictionaryObject({
+            NameObject("/Font"): DictionaryObject({NameObject("/F1"): font})
+        })
+        stream = DecodedStreamObject()
+        content = "BT /F1 12 Tf 18 TL 30 730 Td " + " ".join(f"({line}) Tj T*" for line in lines) + " ET"
+        stream.set_data(content.encode("ascii"))
+        page[NameObject("/Contents")] = writer._add_object(stream.flate_encode())
+    result = io.BytesIO()
+    writer.write(result)
+    return result.getvalue()
+
+
+SAMPLE_PRESCRIPTION_TEXT = make_text_pdf([
+    "Prescription: Paracetamol 500mg twice daily", "Medical History: Type 2 Diabetes",
+    "Allergies: Penicillin", "Reason for visit: High grade fever with chills",
+])
+SAMPLE_UNCERTAIN_DOC_TEXT = make_text_pdf(["Synthetic record"], [
+    "Diagnosis: Possible viral fever rule out dengue", "Medications: Oral rehydration salts",
+])
 
 
 @pytest.fixture(autouse=True)
@@ -117,6 +132,7 @@ def test_uncertainty_detection_in_extracted_fields(tmp_path):
     history_field = next(f for f in proposed_fields if f.key == "medical_history")
     assert history_field.status == "uncertain"
     assert "dengue" in history_field.value.lower()
+    assert history_field.evidence.page == 2
 
 
 def test_timeout_resilience_and_graceful_failover(tmp_path):

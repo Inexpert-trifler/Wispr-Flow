@@ -12,7 +12,6 @@ from app.db.repository import (
     hash_token,
     get_appointment_by_token_hash,
     claim_appointment,
-    create_session,
     revoke_session_by_token,
     get_intake_state,
 )
@@ -47,6 +46,7 @@ from app.services.brief import (
 from app.services.documents import (
     upload_patient_document,
     get_patient_document_file,
+    MAX_FILE_SIZE,
 )
 from app.services.ocr_adapter import run_document_extraction
 
@@ -115,17 +115,11 @@ async def claim_patient_session(
         )
 
     # Perform claim atomically
-    intake_state = claim_appointment(
+    intake_state, raw_token = claim_appointment(
         appointment_id=appt["id"],
         language=req.language,
         voice_consent=req.voice_consent,
         staff_alert_consent=req.staff_alert_consent,
-    )
-
-    # Create patient session
-    raw_token, _ = create_session(
-        role="patient",
-        appointment_id=appt["id"],
     )
 
     response.set_cookie(
@@ -260,7 +254,7 @@ async def upload_document(
 ):
     appointment_id = session["appointment_id"]
     idempotency_key = request.headers.get("idempotency-key")
-    file_bytes = await file.read()
+    file_bytes = await file.read(MAX_FILE_SIZE + 1)
     return upload_patient_document(
         appointment_id=appointment_id,
         file_content=file_bytes,
@@ -286,7 +280,6 @@ async def download_patient_document(
         media_type=mime_type,
         filename=filename,
         headers={
-            "Content-Disposition": f'attachment; filename="{filename}"',
             "X-Content-Type-Options": "nosniff",
         },
     )

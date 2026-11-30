@@ -47,7 +47,7 @@ def test_config_returns_runtime_settings(client):
     assert response.status_code == 200
     data = response.json()
     assert data["mode"] == "demo"
-    assert data["voice_provider"] == "browser"
+    assert data["voice_provider"] == "local-whisper"
     assert data["ai_provider"] == "rules"
     assert "en-IN" in data["languages"]
     assert "hi-IN" in data["languages"]
