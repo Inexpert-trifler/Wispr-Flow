@@ -1,0 +1,6 @@
+.voice/
+.venv/
+*.db*
+uploads/
+__pycache__/
+.pytest_cache/

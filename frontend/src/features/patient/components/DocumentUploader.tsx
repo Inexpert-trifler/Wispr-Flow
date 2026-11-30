@@ -1,125 +1,51 @@
-import React, { useState, useRef } from 'react';
-import { DocumentMeta } from '../types';
+import React, { useRef, useState } from 'react';
+import type { DocumentMeta, Field, Language } from '../types';
+import { LOCALES, fieldLabel } from '../locales.ts';
 
 interface DocumentUploaderProps {
-  documents: DocumentMeta[];
+  documents: DocumentMeta[]; language?: Language; disabled?: boolean;
   onUpload: (file: File) => Promise<void>;
-  disabled?: boolean;
+  onExtract?: (id: string) => Promise<{ document: DocumentMeta; proposed_fields: Field[] }>;
 }
 
-const MAX_DOC_SIZE = 10 * 1024 * 1024; // 10MB
-const ALLOWED_TYPES = ['application/pdf', 'image/jpeg', 'image/png'];
-const MAX_DOCUMENTS = 3;
-
-export const DocumentUploader: React.FC<DocumentUploaderProps> = ({
-  documents,
-  onUpload,
-  disabled = false,
-}) => {
-  const [uploading, setUploading] = useState<boolean>(false);
-  const [error, setError] = useState<string | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-
-  const handleFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    setError(null);
-
-    if (documents.length >= MAX_DOCUMENTS) {
-      setError(`Maximum limit reached: You can attach at most ${MAX_DOCUMENTS} documents.`);
-      if (fileInputRef.current) fileInputRef.current.value = '';
-      return;
-    }
-
-    if (file.size > MAX_DOC_SIZE) {
-      setError(`File size exceeds 10MB limit (${(file.size / 1024 / 1024).toFixed(1)}MB). Please choose a smaller file.`);
-      if (fileInputRef.current) fileInputRef.current.value = '';
-      return;
-    }
-
-    if (!ALLOWED_TYPES.includes(file.type)) {
-      setError(`Invalid format (${file.type || 'unknown'}). Please upload a PDF, JPEG, or PNG.`);
-      if (fileInputRef.current) fileInputRef.current.value = '';
-      return;
-    }
-
-    setUploading(true);
-    try {
-      await onUpload(file);
-      if (fileInputRef.current) fileInputRef.current.value = '';
-    } catch (err: any) {
-      setError(err.message || 'Failed to upload document.');
-    } finally {
-      setUploading(false);
-    }
-  };
-
-  return (
-    <div className="patient-doc-uploader" role="region" aria-label="Medical Documents Upload">
-      <div className="uploader-header">
-        <h3 className="uploader-title">Attached Reports & Prescriptions / मेडिकल पर्ची या रिपोर्ट</h3>
-        <span className="uploader-count">
-          {documents.length} / {MAX_DOCUMENTS} uploaded
-        </span>
-      </div>
-
-      <p className="uploader-subtext">
-        Optional: Upload past prescriptions or lab tests (PDF, JPG, PNG up to 10MB).
-        <br />
-        <small className="notice-subtext">
-          ⚠️ <strong>Prototype Note:</strong> Use synthetic demonstration files only. Do not upload actual real personal records.
-        </small>
-      </p>
-
-      {/* Uploaded Documents List */}
-      {documents.length > 0 && (
-        <ul className="doc-list" aria-label="Attached documents">
-          {documents.map((doc) => (
-            <li key={doc.id} className="doc-item">
-              <div className="doc-info">
-                <span className="doc-icon" aria-hidden="true">
-                  {doc.mime_type.includes('pdf') ? '📄' : '🖼️'}
-                </span>
-                <div>
-                  <strong className="doc-name">{doc.original_name}</strong>
-                  <div className="doc-meta">
-                    <span>{(doc.size_bytes / 1024).toFixed(0)} KB</span>
-                    <span className={`status-badge status-${doc.extraction_status}`}>
-                      Status: {doc.extraction_status}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-
-      {error && (
-        <div className="patient-error-banner" role="alert">
-          <span className="error-icon" aria-hidden="true">🚫</span>
-          <p>{error}</p>
-        </div>
-      )}
-
-      {/* Upload Action */}
-      {documents.length < MAX_DOCUMENTS && (
-        <div className="upload-input-wrapper">
-          <input
-            type="file"
-            ref={fileInputRef}
-            onChange={handleFileSelected}
-            accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
-            disabled={disabled || uploading}
-            style={{ display: 'none' }}
-            id="doc-file-input"
-          />
-          <label htmlFor="doc-file-input" className={`btn-upload ${disabled || uploading ? 'disabled' : ''}`}>
-            {uploading ? 'Attaching Document...' : '📎 Upload Synthetic Report / रिपोर्ट जोड़ें'}
-          </label>
-        </div>
-      )}
-    </div>
-  );
+const statuses: Record<DocumentMeta['extraction_status'], string> = {
+  not_requested: 'Attachment only', sample: 'Sample extraction', complete: 'Extraction complete', failed: 'Extraction failed', pending: 'Extraction pending',
 };
+
+export function DocumentUploader({ documents, onUpload, language = 'en-IN', onExtract, disabled }: DocumentUploaderProps) {
+  const t = LOCALES[language];
+  const input = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [proposals, setProposals] = useState<Record<string, Field[]>>({});
+  async function upload(file?: File) {
+    if (!file) return;
+    setBusy(true); setError('');
+    try { await onUpload(file); }
+    catch (e) { setError(e instanceof Error ? e.message : 'Upload failed.'); }
+    finally { setBusy(false); if (input.current) input.current.value = ''; }
+  }
+
+  async function extract(id: string) {
+    if (!onExtract) return;
+    setBusy(true); setError('');
+    try {
+      const result = await onExtract(id);
+      setProposals(prev => ({ ...prev, [id]: result.proposed_fields }));
+    } catch (e) { setError(e instanceof Error ? e.message : 'Unable to check this attachment.'); }
+    finally { setBusy(false); }
+  }
+
+  return <section className="patient-review-section">
+    <div className="patient-section-heading"><h3>{t.attachments}</h3><span className="patient-pill">{documents.length} / 3</span></div>
+    <p>{t.documentHelp}</p>
+    {documents.length > 0 && <ul className="patient-doc-list">{documents.map(doc => <li key={doc.id}>
+      <div className="patient-doc-row"><div><strong>{doc.original_name}</strong><small>{Math.ceil(doc.size_bytes / 1024)} KB · {statuses[doc.extraction_status]}</small></div>
+        {onExtract && doc.mime_type === 'application/pdf' && <button type="button" className="patient-link-button" disabled={busy || disabled} onClick={() => extract(doc.id)}>Extract PDF text</button>}</div>
+      {proposals[doc.id] && <div className="patient-note" role="status">{proposals[doc.id].length ? <><strong>Unverified document suggestions</strong><ul>{proposals[doc.id].map(f => <li key={f.key}>{fieldLabel(f.key, language)} · {f.value}</li>)}</ul></> : 'No suggested fields. Your original file remains attached.'}</div>}
+    </li>)}</ul>}
+    {error && <p className="patient-error-banner" role="alert">{error}</p>}
+    {documents.length < 3 && <><input hidden ref={input} type="file" aria-label={t.uploadDocBtn} accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" onChange={e => upload(e.target.files?.[0])} disabled={busy || disabled} />
+      <button className="patient-btn-secondary" type="button" disabled={busy || disabled} onClick={() => input.current?.click()}>{busy ? '…' : t.uploadDocBtn}</button></>}
+  </section>;
+}

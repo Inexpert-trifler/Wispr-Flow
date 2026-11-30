@@ -7,7 +7,7 @@ This document records the official release verification and container smoke test
 
 ## 1. Zero-Key & Security Audit
 - **Key-Free Configuration**:
-  - Confirmed `.env.example` contains non-sensitive default values (`HOST=0.0.0.0`, `PORT=8000`, `ENVIRONMENT=production`).
+  - Confirmed `.env.example` contains non-sensitive default values (`PORT=3000`, `BACKEND_PORT=8000`, `MEDIBRIEF_MODE=demo`).
   - Confirmed `.gitignore` excludes `.env` and local environment overrides.
   - Automated secret scan verified zero hardcoded Google Cloud or OpenAI API keys across the codebase.
 - **Negative Security Gates**:
@@ -21,13 +21,13 @@ This document records the official release verification and container smoke test
 - **Docker Compose Configuration**:
   - `docker-compose.yml` maps Frontend `3000:80` and Backend `8000:8000`.
   - Frontend multi-stage Nginx container builds from Node 20 Alpine to Nginx Alpine.
-  - Backend container builds Python FastAPI service with health checks (`/health`).
+  - Backend container builds Python FastAPI service with health checks (`/api/v1/health`).
   - Persistent volume `medibrief-demo-data` verified.
 
 ---
 
 ## 3. Multi-Lingual & Voice Safety
-- **Language Support**: Verified full localization dictionaries and voice synthesis support across `en-US`, `hi-IN`, `kn-IN`, and `ta-IN`.
+- **Language Support**: Intake supports `en-IN`, `hi-IN`, `kn-IN`, and `mixed`. Speech support depends on the browser, language and device.
 - **Dialect & Transliteration Resilience**: Native Kannada, transliterated Latin script, and code-switched Hindi-English inputs tested successfully with exact text fallback fidelity.
 - **Clinical Scope Safety**: AI output strictly limited to structured intake summaries and provenance tracking; zero medical diagnosis or prescriptions generated.
 

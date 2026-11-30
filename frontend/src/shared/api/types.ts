@@ -112,7 +112,7 @@ export interface DoctorAppointmentDetail {
   appointment_id: string;
   token_hint: string;
   status: AppointmentStatus;
-  brief: Brief;
+  brief: Brief | null;
   messages: Message[];
   documents: DocumentMeta[];
   review: ReviewRecord | null;

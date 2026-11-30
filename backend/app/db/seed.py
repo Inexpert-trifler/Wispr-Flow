@@ -23,8 +23,9 @@ from app.db.schema import init_db, get_connection
 from app.db.repository import hash_token
 
 
-SYNTHETIC_PDF = b"%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF"
-SYNTHETIC_PNG = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15c4\x00\x00\x00\nIDATx\x9cc\x00\x01\x00\x00\x05\x00\x01\r\n-\xb4\x00\x00\x00\x00IEND\xaeB`\x82"
+SAMPLES = Path(__file__).parent / "samples"
+SYNTHETIC_PDF = (SAMPLES / "sample-visit-note.pdf").read_bytes()
+SYNTHETIC_PNG = (SAMPLES / "sample-symptom-diary.png").read_bytes()
 
 
 def seed_demo_data(
@@ -128,14 +129,14 @@ def seed_demo_data(
             )
             # Write a synthetic document file
             doc3_id = f"doc_{uuid.uuid4().hex[:12]}"
-            doc3_file = f"{doc3_id}_prescription.pdf"
+            doc3_file = f"{doc3_id}_sample-visit-note.pdf"
             with open(effective_upload_dir / doc3_file, "wb") as f:
                 f.write(SYNTHETIC_PDF)
 
             conn.execute(
                 """
                 INSERT INTO documents (id, appointment_id, original_name, storage_key, mime_type, size_bytes, extraction_status, created_at)
-                VALUES (?, ?, 'prescription.pdf', ?, 'application/pdf', ?, 'not_requested', ?)
+                VALUES (?, ?, 'sample-visit-note.pdf', ?, 'application/pdf', ?, 'not_requested', ?)
                 """,
                 (doc3_id, a3_id, doc3_file, len(SYNTHETIC_PDF), now_iso),
             )
@@ -183,8 +184,8 @@ def seed_demo_data(
             )
             conn.execute(
                 """
-                INSERT OR REPLACE INTO intakes (appointment_id, language, question_id, revision, confirmed_revision, updated_at)
-                VALUES (?, 'en-IN', NULL, 9, 9, ?)
+                INSERT OR REPLACE INTO intakes (appointment_id, language, question_id, revision, confirmed_revision, shared_revision, updated_at)
+                VALUES (?, 'en-IN', NULL, 9, 9, 9, ?)
                 """,
                 (a5_id, now_iso),
             )
@@ -205,13 +206,13 @@ def seed_demo_data(
             )
             # Attach a synthetic PNG
             doc5_id = f"doc_{uuid.uuid4().hex[:12]}"
-            doc5_file = f"{doc5_id}_xray_sample.png"
+            doc5_file = f"{doc5_id}_sample-symptom-diary.png"
             with open(effective_upload_dir / doc5_file, "wb") as f:
                 f.write(SYNTHETIC_PNG)
             conn.execute(
                 """
                 INSERT INTO documents (id, appointment_id, original_name, storage_key, mime_type, size_bytes, extraction_status, created_at)
-                VALUES (?, ?, 'xray_sample.png', ?, 'image/png', ?, 'not_requested', ?)
+                VALUES (?, ?, 'sample-symptom-diary.png', ?, 'image/png', ?, 'not_requested', ?)
                 """,
                 (doc5_id, a5_id, doc5_file, len(SYNTHETIC_PNG), now_iso),
             )
@@ -229,8 +230,8 @@ def seed_demo_data(
             )
             conn.execute(
                 """
-                INSERT OR REPLACE INTO intakes (appointment_id, language, question_id, revision, confirmed_revision, updated_at)
-                VALUES (?, 'en-IN', NULL, 10, 10, ?)
+                INSERT OR REPLACE INTO intakes (appointment_id, language, question_id, revision, confirmed_revision, shared_revision, updated_at)
+                VALUES (?, 'en-IN', NULL, 10, 10, 10, ?)
                 """,
                 (a6_id, now_iso),
             )

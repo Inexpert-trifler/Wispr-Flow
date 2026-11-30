@@ -32,7 +32,7 @@ export interface PatientClientOptions {
   forceFixtureMode?: boolean;
 }
 
-const CLINICAL_QUESTIONS: Record<Language, Question[]> = {
+const CLINICAL_QUESTIONS: Partial<Record<Language, Question[]>> = {
   'en-IN': [
     {
       id: 'q-chief-complaint',
@@ -185,6 +185,44 @@ const CLINICAL_QUESTIONS: Record<Language, Question[]> = {
       skippable: true,
     },
   ],
+  'gu-IN': [
+    {
+      id: 'q-chief-complaint',
+      field_key: 'chief_complaint',
+      text: 'આજે તમને શું મુખ્ય તકલીફ અથવા સમસ્યા છે?',
+      skippable: false,
+    },
+    {
+      id: 'q-onset-duration',
+      field_key: 'onset_duration',
+      text: 'આ તકલીફ ક્યારથી શરૂ થઈ અને કેવી રીતે શરૂ થઈ?',
+      skippable: false,
+    },
+    {
+      id: 'q-severity',
+      field_key: 'severity',
+      text: 'તકલીફ કેટલી ગંભીર છે: ઓછી, મધ્યમ કે વધારે?',
+      skippable: true,
+    },
+    {
+      id: 'q-medical-history',
+      field_key: 'medical_history',
+      text: 'શું તમને કોઈ જૂની બીમારી છે (જેમ કે ડાયાબિટીસ, બીપી, એસ્થમા)?',
+      skippable: true,
+    },
+    {
+      id: 'q-medications',
+      field_key: 'medications',
+      text: 'શું તમે નિયમિત કોઈ દવાઓ લો છો?',
+      skippable: true,
+    },
+    {
+      id: 'q-allergies',
+      field_key: 'allergies',
+      text: 'શું તમને કોઈ દવા અથવા ખોરાકની એલર્જી છે?',
+      skippable: true,
+    },
+  ],
 };
 
 const URGENT_KEYWORDS = [
@@ -208,7 +246,7 @@ const MAX_DOC_COUNT = 3;
 
 export class PatientApiClient {
   private useFixture: boolean;
-  private submittedRequestIds: Set<string> = new Set();
+
 
   constructor(options?: PatientClientOptions) {
     this.useFixture = options?.forceFixtureMode ?? false;
@@ -222,416 +260,103 @@ export class PatientApiClient {
     return this.useFixture;
   }
 
-  async claimSession(request: ClaimSessionRequest): Promise<IntakeState> {
-    if (!request.notice_accepted) {
-      throw new Error('Mandatory synthetic notice must be accepted before starting.');
-    }
-
-    const trimmedToken = request.token.trim();
-    if (!trimmedToken) {
-      throw new Error('Appointment token is required.');
-    }
-
-    if (this.useFixture) {
-      return this.simulateClaim(trimmedToken, request.language, request.voice_consent, request.staff_alert_consent);
-    }
-
+  private async request<T>(path: string, init?: RequestInit): Promise<T> {
+    let response: Response;
     try {
-      const response = await fetch(`${API_BASE}/patient/session`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
-        body: JSON.stringify({
-          token: trimmedToken,
-          language: request.language,
-          notice_accepted: true,
-          voice_consent: request.voice_consent,
-          staff_alert_consent: request.staff_alert_consent,
-        }),
-      });
-
-      if (!response.ok) {
-        const errorData: { error?: ApiError } = await response.json().catch(() => ({}));
-        const message = errorData.error?.message || `Claim failed with status ${response.status}`;
-        const err = new Error(message);
-        (err as any).code = errorData.error?.code || 'CLAIM_FAILED';
-        (err as any).status = response.status;
-        throw err;
-      }
-
-      return await response.json();
-    } catch (err: any) {
-      if (err.name === 'TypeError' && err.message?.includes('fetch')) {
-        this.useFixture = true;
-        return this.simulateClaim(trimmedToken, request.language, request.voice_consent, request.staff_alert_consent);
-      }
-      throw err;
+      response = await fetch(API_BASE + '/patient' + path, { credentials: 'same-origin', ...init });
+    } catch {
+      throw new Error('Could not reach the clinic service. Check your connection and try again.');
     }
+    if (!response.ok) {
+      const data: { error?: ApiError } = await response.json().catch(() => ({}));
+      const message = data.error?.message || `The clinic service returned an error (${response.status}). Please try again.`;
+      throw Object.assign(new Error(message), { status: response.status, code: data.error?.code });
+    }
+    return response.json();
+  }
+
+  private post<T>(path: string, body: unknown, key?: string) {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (key) headers['Idempotency-Key'] = key;
+    return this.request<T>(path, { method: 'POST', headers, body: JSON.stringify(body) });
+  }
+
+  async claimSession(request: ClaimSessionRequest): Promise<IntakeState> {
+    const token = request.token.trim();
+    if (!token || !request.notice_accepted) throw new Error('Enter a token and accept the demo notice.');
+    if (this.useFixture) return this.simulateClaim(token, request.language, request.voice_consent, request.staff_alert_consent);
+    return this.post('/session', { ...request, token });
   }
 
   async submitAnswer(request: SubmitAnswerRequest): Promise<IntakeState> {
-    const cleanText = request.text.trim();
-    if (!cleanText) {
-      throw new Error('Response text cannot be empty.');
-    }
-
-    if (this.submittedRequestIds.has(request.client_request_id)) {
-      console.warn('Duplicate send ignored for client_request_id:', request.client_request_id);
-    }
-    this.submittedRequestIds.add(request.client_request_id);
-
-    if (this.useFixture) {
-      return this.simulateAnswer(request);
-    }
-
-    try {
-      const response = await fetch(`${API_BASE}/patient/messages`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
-        body: JSON.stringify(request),
-      });
-
-      if (!response.ok) {
-        const errorData: { error?: ApiError } = await response.json().catch(() => ({}));
-        const err = new Error(errorData.error?.message || `Submit failed with status ${response.status}`);
-        (err as any).code = errorData.error?.code || 'SUBMIT_FAILED';
-        (err as any).status = response.status;
-        throw err;
-      }
-
-      return await response.json();
-    } catch (err: any) {
-      if (err.name === 'TypeError' && err.message?.includes('fetch')) {
-        this.useFixture = true;
-        return this.simulateAnswer(request);
-      }
-      throw err;
-    }
+    if (!request.text.trim()) throw new Error('Please enter an answer.');
+    if (this.useFixture) return this.simulateAnswer(request);
+    return this.post('/messages', request);
   }
 
   async skipQuestion(request: SkipQuestionRequest): Promise<IntakeState> {
-    if (this.useFixture) {
-      return this.simulateSkip(request);
-    }
-
-    try {
-      const response = await fetch(`${API_BASE}/patient/skip`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
-        body: JSON.stringify(request),
-      });
-
-      if (!response.ok) {
-        const errorData: { error?: ApiError } = await response.json().catch(() => ({}));
-        const err = new Error(errorData.error?.message || `Skip failed with status ${response.status}`);
-        (err as any).code = errorData.error?.code || 'SKIP_FAILED';
-        (err as any).status = response.status;
-        throw err;
-      }
-
-      return await response.json();
-    } catch (err: any) {
-      if (err.name === 'TypeError' && err.message?.includes('fetch')) {
-        this.useFixture = true;
-        return this.simulateSkip(request);
-      }
-      throw err;
-    }
+    if (this.useFixture) return this.simulateSkip(request);
+    return this.post('/skip', request);
   }
 
   async acknowledgeUrgent(expectedRevision: number): Promise<IntakeState> {
-    if (this.useFixture) {
-      return this.simulateUrgentAck(expectedRevision);
-    }
-
-    try {
-      const response = await fetch(`${API_BASE}/patient/urgent/ack`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
-        body: JSON.stringify({ expected_revision: expectedRevision }),
-      });
-
-      if (!response.ok) {
-        const errorData: { error?: ApiError } = await response.json().catch(() => ({}));
-        const err = new Error(errorData.error?.message || `Ack failed with status ${response.status}`);
-        (err as any).code = errorData.error?.code || 'ACK_FAILED';
-        (err as any).status = response.status;
-        throw err;
-      }
-
-      return await response.json();
-    } catch (err: any) {
-      if (err.name === 'TypeError' && err.message?.includes('fetch')) {
-        this.useFixture = true;
-        return this.simulateUrgentAck(expectedRevision);
-      }
-      throw err;
-    }
+    if (this.useFixture) return this.simulateUrgentAck(expectedRevision);
+    return this.post('/urgent/ack', { expected_revision: expectedRevision });
   }
 
   async getBrief(): Promise<Brief> {
-    if (this.useFixture) {
-      return this.simulateGetBrief();
-    }
-
-    try {
-      const response = await fetch(`${API_BASE}/patient/brief`, {
-        method: 'GET',
-        credentials: 'same-origin',
-      });
-
-      if (!response.ok) {
-        const errorData: { error?: ApiError } = await response.json().catch(() => ({}));
-        const err = new Error(errorData.error?.message || `Failed to fetch brief (${response.status})`);
-        (err as any).code = errorData.error?.code || 'FETCH_BRIEF_FAILED';
-        (err as any).status = response.status;
-        throw err;
-      }
-
-      return await response.json();
-    } catch (err: any) {
-      if (err.name === 'TypeError' && err.message?.includes('fetch')) {
-        this.useFixture = true;
-        return this.simulateGetBrief();
-      }
-      throw err;
-    }
+    if (this.useFixture) return this.simulateGetBrief();
+    return this.request('/brief');
   }
 
   async submitCorrection(request: CorrectionRequest): Promise<Brief> {
-    if (this.useFixture) {
-      return this.simulateCorrection(request);
-    }
-
-    try {
-      const response = await fetch(`${API_BASE}/patient/brief/corrections`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
-        body: JSON.stringify(request),
-      });
-
-      if (!response.ok) {
-        const errorData: { error?: ApiError } = await response.json().catch(() => ({}));
-        const err = new Error(errorData.error?.message || `Correction failed with status ${response.status}`);
-        (err as any).code = errorData.error?.code || 'CORRECTION_FAILED';
-        (err as any).status = response.status;
-        throw err;
-      }
-
-      return await response.json();
-    } catch (err: any) {
-      if (err.name === 'TypeError' && err.message?.includes('fetch')) {
-        this.useFixture = true;
-        return this.simulateCorrection(request);
-      }
-      throw err;
-    }
+    if (this.useFixture) return this.simulateCorrection(request);
+    return this.post('/brief/corrections', request);
   }
 
   async uploadDocument(request: UploadDocumentRequest): Promise<{ document: DocumentMeta; state: IntakeState }> {
-    if (request.file.size > MAX_DOC_SIZE) {
-      throw new Error(`File is too large (${(request.file.size / 1024 / 1024).toFixed(1)}MB). Maximum allowed size is 10MB.`);
-    }
-
-    if (!ALLOWED_MIME_TYPES.includes(request.file.type)) {
-      throw new Error(`Unsupported file type (${request.file.type || 'unknown'}). Please upload a PDF, JPEG, or PNG file.`);
-    }
-
-    if (this.useFixture) {
-      return this.simulateDocumentUpload(request);
-    }
-
-    try {
-      const formData = new FormData();
-      formData.append('file', request.file);
-      formData.append('expected_revision', String(request.expected_revision));
-
-      const response = await fetch(`${API_BASE}/patient/documents`, {
-        method: 'POST',
-        headers: { 'Idempotency-Key': request.idempotency_key },
-        credentials: 'same-origin',
-        body: formData,
-      });
-
-      if (!response.ok) {
-        const errorData: { error?: ApiError } = await response.json().catch(() => ({}));
-        const err = new Error(errorData.error?.message || `Upload failed with status ${response.status}`);
-        (err as any).code = errorData.error?.code || 'UPLOAD_FAILED';
-        (err as any).status = response.status;
-        throw err;
-      }
-
-      return await response.json();
-    } catch (err: any) {
-      if (err.name === 'TypeError' && err.message?.includes('fetch')) {
-        this.useFixture = true;
-        return this.simulateDocumentUpload(request);
-      }
-      throw err;
-    }
+    if (!request.file.size || request.file.size > MAX_DOC_SIZE) throw new Error('Choose a non-empty file up to 10 MB.');
+    if (!ALLOWED_MIME_TYPES.includes(request.file.type)) throw new Error('Choose a PDF, JPEG or PNG file.');
+    if (this.useFixture) return this.simulateDocumentUpload(request);
+    const body = new FormData();
+    body.append('file', request.file);
+    body.append('expected_revision', String(request.expected_revision));
+    return this.request('/documents', { method: 'POST', headers: { 'Idempotency-Key': request.idempotency_key }, body });
   }
 
-  /**
-   * Confirm current draft brief revision
-   * POST /api/v1/patient/brief/confirm
-   */
+  async extractDocument(id: string): Promise<{ document: DocumentMeta; proposed_fields: Field[] }> {
+    return this.post('/documents/' + encodeURIComponent(id) + '/extract', {});
+  }
+
   async confirmBrief(revision: number): Promise<Brief> {
-    if (this.useFixture) {
-      return this.simulateConfirmBrief(revision);
-    }
-
-    try {
-      const response = await fetch(`${API_BASE}/patient/brief/confirm`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
-        body: JSON.stringify({ revision }),
-      });
-
-      if (!response.ok) {
-        const errorData: { error?: ApiError } = await response.json().catch(() => ({}));
-        const err = new Error(errorData.error?.message || `Confirmation failed (${response.status})`);
-        (err as any).code = errorData.error?.code || 'CONFIRM_FAILED';
-        (err as any).status = response.status;
-        throw err;
-      }
-
-      return await response.json();
-    } catch (err: any) {
-      if (err.name === 'TypeError' && err.message?.includes('fetch')) {
-        this.useFixture = true;
-        return this.simulateConfirmBrief(revision);
-      }
-      throw err;
-    }
+    if (this.useFixture) return this.simulateConfirmBrief(revision);
+    return this.post('/brief/confirm', { revision });
   }
 
-  /**
-   * Consent and share confirmed brief with attending doctor
-   * POST /api/v1/patient/brief/share
-   */
   async shareBrief(request: ShareBriefRequest): Promise<ShareBriefResponse> {
-    if (!request.consent) {
-      throw new Error('Explicit patient consent is required to share brief with the doctor.');
-    }
-
-    if (this.useFixture) {
-      return this.simulateShareBrief(request);
-    }
-
-    try {
-      const response = await fetch(`${API_BASE}/patient/brief/share`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Idempotency-Key': request.idempotency_key,
-        },
-        credentials: 'same-origin',
-        body: JSON.stringify({
-          revision: request.revision,
-          consent: true,
-        }),
-      });
-
-      if (!response.ok) {
-        const errorData: { error?: ApiError } = await response.json().catch(() => ({}));
-        const err = new Error(errorData.error?.message || `Sharing failed with status ${response.status}`);
-        (err as any).code = errorData.error?.code || 'SHARE_FAILED';
-        (err as any).status = response.status;
-        throw err;
-      }
-
-      return await response.json();
-    } catch (err: any) {
-      if (err.name === 'TypeError' && err.message?.includes('fetch')) {
-        this.useFixture = true;
-        return this.simulateShareBrief(request);
-      }
-      throw err;
-    }
+    if (!request.consent) throw new Error('Please give permission before sharing your brief.');
+    if (this.useFixture) return this.simulateShareBrief(request);
+    return this.post('/brief/share', { revision: request.revision, consent: true }, request.idempotency_key);
   }
 
-  /**
-   * Withdraw shared brief before doctor verification
-   * POST /api/v1/patient/brief/withdraw
-   */
   async withdrawBrief(): Promise<WithdrawBriefResponse> {
-    if (this.useFixture) {
-      return this.simulateWithdrawBrief();
-    }
-
-    try {
-      const response = await fetch(`${API_BASE}/patient/brief/withdraw`, {
-        method: 'POST',
-        credentials: 'same-origin',
-      });
-
-      if (!response.ok) {
-        const errorData: { error?: ApiError } = await response.json().catch(() => ({}));
-        const err = new Error(errorData.error?.message || `Withdrawal failed (${response.status})`);
-        (err as any).code = errorData.error?.code || 'WITHDRAW_FAILED';
-        (err as any).status = response.status;
-        throw err;
-      }
-
-      return await response.json();
-    } catch (err: any) {
-      if (err.name === 'TypeError' && err.message?.includes('fetch')) {
-        this.useFixture = true;
-        return this.simulateWithdrawBrief();
-      }
-      throw err;
-    }
+    if (this.useFixture) return this.simulateWithdrawBrief();
+    return this.post('/brief/withdraw', {});
   }
 
   async getActiveSession(): Promise<IntakeState | null> {
-    if (this.useFixture) {
-      return this.loadFixtureSession();
-    }
-
+    if (this.useFixture) return this.loadFixtureSession();
     try {
-      const response = await fetch(`${API_BASE}/patient/intake`, {
-        method: 'GET',
-        credentials: 'same-origin',
-      });
-
-      if (response.status === 401 || response.status === 403 || response.status === 404) {
-        return null;
-      }
-
-      if (!response.ok) {
-        return null;
-      }
-
-      return await response.json();
-    } catch {
-      const fixture = this.loadFixtureSession();
-      if (fixture) {
-        this.useFixture = true;
-        return fixture;
-      }
-      return null;
+      return await this.request<IntakeState>('/intake');
+    } catch (error) {
+      if (error instanceof Error && 'status' in error && [401, 403, 404].includes(Number(error.status))) return null;
+      throw error;
     }
   }
 
   async logout(): Promise<void> {
-    if (this.useFixture) {
-      this.clearFixtureSession();
-      return;
-    }
-
-    try {
-      await fetch(`${API_BASE}/patient/logout`, {
-        method: 'POST',
-        credentials: 'same-origin',
-      });
-    } finally {
-      this.clearFixtureSession();
-    }
+    if (this.useFixture) this.clearFixtureSession();
+    else await this.post('/logout', {});
   }
 
   // --- Fixture / Mock Simulation Helpers ---
@@ -651,13 +376,16 @@ export class PatientApiClient {
       throw err;
     }
 
-    const firstQuestion = CLINICAL_QUESTIONS[language][0];
+    const qSet = CLINICAL_QUESTIONS[language] || CLINICAL_QUESTIONS['en-IN']!;
+    const firstQuestion = qSet[0];
 
     const state: IntakeState = {
       appointment_id: 'demo-appt-' + Math.random().toString(36).substring(2, 9),
       token_hint: token.slice(0, 4) + '***',
       status: 'INTAKE',
       language,
+      voice_consent: voiceConsent,
+      staff_alert_consent: staffAlertConsent,
       revision: 0,
       question: firstQuestion,
       messages: [
@@ -707,7 +435,7 @@ export class PatientApiClient {
     const lowerText = request.text.toLowerCase();
     const isUrgent = URGENT_KEYWORDS.some((kw) => lowerText.includes(kw));
 
-    const qList = CLINICAL_QUESTIONS[current.language] || CLINICAL_QUESTIONS['en-IN'];
+    const qList = CLINICAL_QUESTIONS[current.language] || CLINICAL_QUESTIONS['en-IN']!;
     const currentQIndex = qList.findIndex((q) => q.id === request.question_id);
     const currentQ = qList[currentQIndex] || current.question;
 
@@ -759,7 +487,7 @@ export class PatientApiClient {
     const current = this.loadFixtureSession();
     if (!current) throw new Error('No active intake session.');
 
-    const qList = CLINICAL_QUESTIONS[current.language] || CLINICAL_QUESTIONS['en-IN'];
+    const qList = CLINICAL_QUESTIONS[current.language] || CLINICAL_QUESTIONS['en-IN']!;
     const currentQIndex = qList.findIndex((q) => q.id === request.question_id);
     const currentQ = qList[currentQIndex] || current.question;
 
@@ -819,7 +547,7 @@ export class PatientApiClient {
     const meds = fields.find((f) => f.key === 'medications');
     const medsText = meds && meds.status === 'known' ? meds.value : 'No active medications reported or unknown';
     const allergies = fields.find((f) => f.key === 'allergies');
-    const allergiesText = allergies && allergies.status === 'known' ? allergies.value : 'No known allergies reported';
+    const allergiesText = allergies && allergies.status === 'known' ? allergies.value : 'Allergy history unknown';
 
     const patient_summary = `Patient presents with chief complaint of "${chief}" with onset of ${duration}. Current medications: ${medsText}. Allergies: ${allergiesText}. All details are patient-reported pre-consultation notes for doctor review.`;
 
@@ -832,8 +560,8 @@ export class PatientApiClient {
       fields,
       patient_summary,
       missing_fields,
-      confirmed_revision: null,
-      shared_revision: null,
+      confirmed_revision: current && ['CONFIRMED', 'SHARED', 'VERIFIED'].includes(current.status) ? rev : null,
+      shared_revision: current && ['SHARED', 'VERIFIED'].includes(current.status) ? rev : null,
     };
 
     this.saveFixtureBrief(brief);
@@ -922,6 +650,7 @@ export class PatientApiClient {
     const nextState: IntakeState = {
       ...current,
       revision: current.revision + 1,
+      status: 'DRAFT',
       documents: [...current.documents, newDoc],
     };
 

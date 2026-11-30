@@ -273,16 +273,16 @@ def test_cross_origin_mutation_rejected_without_csrf(client):
     assert resp.json()["error"]["code"] == "CSRF_FORBIDDEN"
 
 
-def test_same_origin_and_localhost_mutations_allowed(client):
+def test_browser_writes_require_same_origin(client):
     # Same origin
     resp = client.post(
         "/api/v1/staff/login",
         json={"code": config.STAFF_DEMO_CODE},
-        headers={"Origin": "http://localhost:3000"},
+        headers={"Origin": "http://testserver"},
     )
     assert resp.status_code == 200
 
-    # Cross-origin with X-CSRF-Token header allowed
+    # A custom header does not establish a trusted browser origin.
     resp2 = client.post(
         "/api/v1/staff/login",
         json={"code": config.STAFF_DEMO_CODE},
@@ -291,7 +291,7 @@ def test_same_origin_and_localhost_mutations_allowed(client):
             "x-csrf-token": "valid-custom-token",
         },
     )
-    assert resp2.status_code == 200
+    assert resp2.status_code == 403
 
 
 # --- 4. Rate Limiting Tests ---

@@ -146,7 +146,6 @@ async def download_staff_document(
         media_type=mime_type,
         filename=filename,
         headers={
-            "Content-Disposition": f'attachment; filename="{filename}"',
             "X-Content-Type-Options": "nosniff",
         },
     )

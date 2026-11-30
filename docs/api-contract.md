@@ -57,7 +57,7 @@ Credentials are handled via HTTP-only same-origin cookies:
 ```json
 {
   "mode": "demo",
-  "voice_provider": "browser",
+  "voice_provider": "local-whisper",
   "ai_provider": "rules",
   "languages": ["en-IN", "hi-IN", "kn-IN", "mixed"]
 }
@@ -72,7 +72,7 @@ Credentials are handled via HTTP-only same-origin cookies:
 - **Request**:
 ```json
 {
-  "code": "DOCTOR123"
+  "code": "demo-staff-123"
 }
 ```
 - **Response**: `200 OK` (Sets `medibrief_staff_session` cookie)

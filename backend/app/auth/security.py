@@ -6,7 +6,8 @@ Strictly aligned with project-kit/_ai_workspace/08_API_CONTRACTS.md
 import time
 from collections import defaultdict
 from typing import Optional
-from urllib.parse import urlparse
+from urllib.parse import urlsplit
+from app import config
 from fastapi import Request, HTTPException, status
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse
@@ -62,36 +63,24 @@ class OriginCSRFMiddleware(BaseHTTPMiddleware):
         if request.method in self.SAFE_METHODS:
             return await call_next(request)
 
-        # Check Origin and Referer for mutations
-        origin = request.headers.get("origin")
-        referer = request.headers.get("referer")
-        host = request.headers.get("host")
-        csrf_token = request.headers.get("x-csrf-token")
-
-        if origin:
-            parsed_origin = urlparse(origin)
-            origin_host = parsed_origin.netloc
-            # Check if origin host matches request host or localhost in dev/demo
-            if host and origin_host:
-                # Strip port if host doesn't have it or vice versa when comparing
-                h_name = host.split(":")[0]
-                o_name = origin_host.split(":")[0]
-                is_match = (
-                    origin_host == host
-                    or o_name == h_name
-                    or o_name in {"localhost", "127.0.0.1", "testserver"}
+        source = request.headers.get("origin") or request.headers.get("referer")
+        allowed = {str(request.base_url).rstrip("/")}
+        if config.PUBLIC_ORIGIN:
+            allowed.add(config.PUBLIC_ORIGIN.rstrip("/"))
+        # Browser writes carry Origin or Referer. Same-origin CLI/API requests can omit both.
+        if source:
+            try:
+                parsed = urlsplit(source)
+                origin = f"{parsed.scheme}://{parsed.netloc}"
+            except ValueError:
+                origin = ""
+            if origin not in allowed:
+                return JSONResponse(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    content={"error": {
+                        "code": "CSRF_FORBIDDEN",
+                        "message": "Please open MediBrief from its configured clinic address.",
+                        "request_id": str(uuid.uuid4()),
+                    }},
                 )
-                if not is_match and not csrf_token:
-                    req_id = str(uuid.uuid4())
-                    return JSONResponse(
-                        status_code=status.HTTP_403_FORBIDDEN,
-                        content={
-                            "error": {
-                                "code": "CSRF_FORBIDDEN",
-                                "message": "Cross-origin mutation rejected without valid CSRF verification.",
-                                "request_id": req_id,
-                            }
-                        },
-                    )
-
         return await call_next(request)

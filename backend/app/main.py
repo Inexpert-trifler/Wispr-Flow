@@ -7,13 +7,12 @@ import uuid
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.exceptions import RequestValidationError
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.config import MODE, VOICE_PROVIDER, AI_PROVIDER, SUPPORTED_LANGUAGES, DB_PATH
 from app.db.schema import init_db, get_connection
 from app.auth.security import OriginCSRFMiddleware
-from app.api import staff, patient
+from app.api import staff, patient, voice
 
 
 @asynccontextmanager
@@ -29,14 +28,6 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# CORS configuration
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
 app.add_middleware(OriginCSRFMiddleware)
 
 
@@ -100,10 +91,10 @@ def health_check():
             conn.execute("SELECT 1")
         finally:
             conn.close()
-    except Exception as e:
+    except Exception:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail={"code": "DATABASE_UNAVAILABLE", "message": f"Database not ready: {str(e)}"},
+            detail={"code": "DATABASE_UNAVAILABLE", "message": "The database is temporarily unavailable."},
         )
 
     return {"status": "ok", "mode": MODE}
@@ -122,3 +113,5 @@ def get_config():
 # Include Routers
 app.include_router(staff.router, prefix="/api/v1")
 app.include_router(patient.router, prefix="/api/v1")
+
+app.include_router(voice.router, prefix="/api/v1")

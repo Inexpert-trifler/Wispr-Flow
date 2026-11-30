@@ -1,105 +1,54 @@
-# 🩺 MediBrief AI
+# MediBrief AI
 
-> **Multilingual Voice-First Clinical Intake & Pre-Consultation Synthesis Platform**  
-> *Accelerating OPD Workflows & Empirical Data Provenance for Indian Healthcare*
+MediBrief prepares a pre-consultation brief from a patient's own words. This prototype is for fictional appointments and sample files. Patients can use English, Hindi, Kannada, or mixed Hindi and English. The clinical workflow runs locally with a rules engine, FastAPI and SQLite. Dictation uses a microphone and a multilingual Whisper model on the clinic server. Patients stop recording, review the returned text, and can edit it before saving.
 
----
+## Quickstart with Docker
 
-## 🌟 Executive Overview
-**MediBrief AI** bridges the critical communication gap between patients and physicians in busy Indian hospital OPDs. Using voice-first multi-lingual AI (supporting Hindi, Kannada, Tamil, and English with regional dialect resilience), MediBrief AI conducts structured pre-consultation intake interviews before the patient enters the consultation room.
+From the repository root, start both services.
 
-The platform synthesizes structured clinical briefs with **explicit data provenance tracking** (`patient_reported` vs `document_extracted`), alerts doctors to urgent symptoms, provides a physician dashboard with clinical amendment controls, and enforces strict pre-share privacy rules.
-
----
-
-## 🚀 Quickstart & Local Deployment
-
-MediBrief AI requires **zero external cloud setup or API keys** to run locally in Demo Fixture Mode.
-
-### 1. Prerequisites
-- [Docker](https://www.docker.com/) & Docker Compose
-- Node.js 20+ (for local test execution)
-
-### 2. Boot Application
-Clone the repository and run:
-```bash
+```sh
 docker compose up --build
 ```
 
-### 3. Access Portals
-- **Patient Portal**: `http://localhost:3000`
-- **Doctor Portal**: `http://localhost:3000` (Click "Doctor Portal" in top navigation)
-- **Backend API & Health Check**: `http://localhost:8000/health`
+1. Open the [staff workspace](http://localhost:3000/doctor). Sign in with the default demo code `demo-staff-123`.
+2. Choose **Issue token**. Copy the check-in link and open it in a second tab. The patient and staff portals use separate sessions.
+3. Choose a language and accept the fictional-data notice. Voice and urgent staff alerts are optional. Select **Speak an answer**, allow microphone access, then select **Stop recording** to transcribe. Select **Read question aloud** for female narration. Answer the intake questions, review the brief, and correct any fields. You can attach up to three synthetic PDF, JPEG, or PNG files of up to 10 MB each.
+4. Confirm the current revision, give permission to share, and select **Share with my doctor**. Until sharing, the queue shows appointment metadata and any consented alert. Patients can withdraw sharing until verification.
+5. In the staff queue, open the shared brief. Review the source transcript and attachments, enter any amendment with its rationale, and select **Verify brief**.
 
----
+The [patient portal](http://localhost:3000/patient) also accepts a token entered manually. The [service health endpoint](http://localhost:8000/api/v1/health) checks database connectivity. Compose stores the database and private uploads in its named volume.
 
-## 🏗️ Architecture & Technology Stack
+## Run directly for development
 
-- **Frontend**: React 18, TypeScript, Vite SPA with custom design tokens.
-- **Backend**: FastAPI (Python 3.11) with Uvicorn.
-- **Reverse Proxy**: Nginx Alpine multi-stage container forwarding `/api/v1/` requests to backend.
-- **Voice & Speech**: Web Speech API (`SpeechRecognition` & `SpeechSynthesis`) with localized locale matching (`hi-IN`, `kn-IN`, `ta-IN`, `en-US`) and text-entry fallback.
-- **Testing**: Node CommonJS test runner suites with zero external test framework overhead.
+Use Python 3.11+ and Node.js 20+. In one terminal, start the API from the repository root.
 
----
-
-## 🩺 Core Capabilities
-
-1. **Multi-Lingual Voice Intake**:
-   - Conducts conversational intake interviews in Hindi, Kannada, Tamil, and English.
-   - Preserves exact verbatim user transcriptions with manual editability.
-
-2. **Structured Brief & Provenance Badges**:
-   - Categorizes clinical fields (`chief_complaint`, `duration`, `medications`, `allergies`, `history`).
-   - Labels field provenance (`patient_reported` vs `document_extracted`) and certainty status (`known`, `uncertain`, `unknown`).
-
-3. **Synthetic Medical Document Upload**:
-   - Accepts synthetic lab reports (PDF/JPG, max 10MB) and extracts structured values.
-
-4. **Physician Verification Dashboard**:
-   - 5-second auto-polling doctor queue filtered by appointment status (`ISSUED`, `INTAKE`, `DRAFT`, `SHARED`, `VERIFIED`).
-   - Urgent alert banners for critical symptoms ("chest pain", "shortness of breath").
-   - Inline Clinical Amendments Editor with mandatory rationale tracking.
-   - Idempotent `VERIFIED` status confirmation.
-
-5. **Privacy & Patient Control**:
-   - Pre-share privacy rules block clinical brief displays before explicit patient consent.
-   - Pre-verification patient withdrawal allows patients to revoke shared briefs.
-
----
-
-## 🔬 Clinical Scope & Safety Notice
-
-> [!IMPORTANT]
-> **MediBrief AI is a pre-consultation intake assistant, NOT a diagnostic tool.**
-> - The system **never** generates authoritative medical diagnoses or drug prescriptions.
-> - All AI-synthesized fields require physician review, clinical amendment, and explicit verification.
-
----
-
-## 🧪 Running Verification Test Suites
-
-To execute the test suites:
-
-```bash
-# E2E Shared Integration Test
-node tests/e2e/shared_integration.test.js
-
-# Release Smoke Verification
-node tests/release/smoke_verification.test.js
-
-# Submission Materials Check
-node tests/release/submission_check.test.js
-
-# Doctor Portal Test Suites
-node frontend/src/features/doctor/tests/doctor_queue.test.js
-node frontend/src/features/doctor/tests/doctor_detail.test.js
-
-# Patient Flow Test Suites
-node frontend/src/features/patient/tests/run_all_tests.js
+```sh
+cd backend
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+# Local macOS voice setup (Docker includes the engine and 574 MB model)
+brew install whisper-cpp
+python download_voice_model.py
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
----
+In a second terminal, start the frontend from the repository root.
 
-## 📄 License
-MIT License. Developed for Wispr-Flow / MediBrief AI Hackathon 2026.
+```sh
+cd frontend
+npm ci
+npm run dev
+```
+
+The English questions include prerecorded neural narration. On macOS, other questions use installed female voices. The Linux container includes eSpeak NG for those languages. Browser speech synthesis handles summary readback using an available voice for the chosen language.
+
+Open the local URL Vite prints. Requests under `/api/v1` use the same origin through the Vite proxy. Set `STAFF_DEMO_CODE` on the API process to override the demo sign-in code.
+
+## Verification
+
+Run `python -m pytest -q` from `backend/` with the virtual environment active. Run `npm run build` from `frontend/` for TypeScript checks and a production bundle. From the repository root, `node tests/release/final_signoff_check.test.js` runs the JavaScript checks, including simulated scenarios. With both services running and Google Chrome installed, run `npm run test:live` from `frontend/` to exercise an actual mobile patient check-in and staff verification in separate browser sessions. The test creates one synthetic appointment per run. Run `npm run test:voice` to check recorded microphone audio, real transcription and narration with Chrome’s synthetic microphone.
+
+## Scope
+
+The app records what the patient reports and preserves evidence and revisions for physician review. The optional local PDF reader proposes fields from selectable text. Images and scanned PDFs can be shared as originals. Urgent-language rules prompt the patient to contact staff directly. The demo provides neither diagnosis nor emergency monitoring.

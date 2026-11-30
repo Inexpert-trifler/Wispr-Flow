@@ -1,391 +1,121 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { IntakeState, Brief, Field, FieldStatus } from '../types';
-import { defaultPatientClient, PatientApiClient } from '../api';
-import { useSpeechSynthesis } from '../voice/useSpeechSynthesis';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import type { Brief, Field, FieldStatus, IntakeState } from './types';
+import { defaultPatientClient, PatientApiClient } from './api';
+import { fieldLabel, LOCALES } from './locales.ts';
+import { useSpeechSynthesis } from './voice/useSpeechSynthesis';
 import { DocumentUploader } from './components/DocumentUploader';
 import { FieldCorrectionModal } from './components/FieldCorrectionModal';
+import { UrgentNotice } from './components/UrgentNotice';
 
 export interface ReviewScreenProps {
-  state: IntakeState;
-  apiClient?: PatientApiClient;
-  onUpdateState?: (newState: IntakeState) => void;
-  onShareSuccess?: (newState: IntakeState) => void;
+  state: IntakeState; apiClient?: PatientApiClient;
+  onUpdateState?: (next: IntakeState) => void;
+  onShareSuccess?: (next: IntakeState) => void;
   onProceedToDone?: () => void;
 }
 
-export const ReviewScreen: React.FC<ReviewScreenProps> = ({
-  state,
-  apiClient = defaultPatientClient,
-  onUpdateState,
-  onShareSuccess,
-  onProceedToDone,
-}) => {
+export function ReviewScreen({ state, apiClient = defaultPatientClient, onUpdateState, onShareSuccess, onProceedToDone }: ReviewScreenProps) {
+  const t = LOCALES[state.language];
   const [brief, setBrief] = useState<Brief | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
-  const [error, setError] = useState<string | null>(null);
-  const [activeEditingField, setActiveEditingField] = useState<Field | null>(null);
+  const [editing, setEditing] = useState<Field | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [consentedRevision, setConsentedRevision] = useState<number | null>(null);
+  const lastCorrection = useRef({ signature: '', id: '' });
+  const lastUpload = useRef({ signature: '', id: '' });
+  const generation = useRef(0);
+  const speech = useSpeechSynthesis();
+  const pendingAlert = state.urgent.flagged && !state.urgent.acknowledged;
+  const confirmed = Boolean(brief && brief.confirmed_revision === brief.revision);
 
-  // S-04 Two-Stage Confirmation and Sharing State
-  const [confirming, setConfirming] = useState<boolean>(false);
-  const [shareConsentGranted, setShareConsentGranted] = useState<boolean>(false);
-  const [sharing, setSharing] = useState<boolean>(false);
-  const [shareError, setShareError] = useState<string | null>(null);
-
-  // Speech synthesis readback
-  const { isSpeaking, speak, stop: stopSpeaking, isSupported: isTtsSupported } = useSpeechSynthesis();
-
-  const fetchBrief = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+  const load = useCallback(async () => {
+    const request = ++generation.current;
+    setError(''); setBusy(true); setConsentedRevision(null);
     try {
-      const data = await apiClient.getBrief();
-      setBrief(data);
-    } catch (err: any) {
-      setError(err.message || 'Failed to generate consultation brief.');
-    } finally {
-      setLoading(false);
-    }
+      const latest = await apiClient.getBrief();
+      if (generation.current === request) setBrief(latest);
+    } catch (e) {
+      if (generation.current === request) { setBrief(null); setError(e instanceof Error ? e.message : 'Unable to load the brief.'); }
+    } finally { if (generation.current === request) setBusy(false); }
   }, [apiClient]);
+  useEffect(() => { void load(); return () => { generation.current++; }; }, [load]);
 
-  useEffect(() => {
-    fetchBrief();
-    return () => {
-      stopSpeaking();
-    };
-  }, [fetchBrief, stopSpeaking]);
-
-  const handleReadSummary = () => {
-    if (!brief) return;
-    if (isSpeaking) {
-      stopSpeaking();
-    } else {
-      speak(brief.patient_summary, state.language);
-    }
-  };
-
-  const handleSaveCorrection = async (
-    fieldKey: string,
-    newValue: string | null,
-    fieldStatus: FieldStatus,
-    inputMode: 'voice' | 'text'
-  ) => {
-    if (!brief) return;
-    stopSpeaking();
-    setShareConsentGranted(false); // Invalidate consent checkbox on edit
-
-    const reqId = 'corr-' + Math.random().toString(36).substring(2, 9);
-    const updatedBrief = await apiClient.submitCorrection({
-      field_key: fieldKey,
-      value: newValue,
-      status: fieldStatus,
-      input_mode: inputMode,
-      expected_revision: brief.revision,
-      client_request_id: reqId,
-    });
-
-    setBrief(updatedBrief);
-    if (onUpdateState) {
-      const active = await apiClient.getActiveSession();
-      if (active) onUpdateState(active);
-    }
-  };
-
-  const handleUploadDocument = async (file: File) => {
-    if (!brief) return;
-    stopSpeaking();
-    setShareConsentGranted(false);
-
-    const key = 'doc-idemp-' + Math.random().toString(36).substring(2, 9);
-    const result = await apiClient.uploadDocument({
-      file,
-      expected_revision: brief.revision,
-      idempotency_key: key,
-    });
-
-    if (onUpdateState) onUpdateState(result.state);
-    await fetchBrief();
-  };
-
-  // Step 1: Confirm current revision
-  const handleConfirmRevision = async () => {
-    if (!brief) return;
-    setShareError(null);
-
-    // Safety gate: Check urgent symptom acknowledgment
-    if (state.urgent.flagged && !state.urgent.acknowledged) {
-      setShareError('Critical symptom alert must be acknowledged before confirming.');
-      return;
-    }
-
-    setConfirming(true);
-    try {
-      const confirmedBrief = await apiClient.confirmBrief(brief.revision);
-      setBrief(confirmedBrief);
-      if (onUpdateState) {
-        const active = await apiClient.getActiveSession();
-        if (active) onUpdateState(active);
-      }
-    } catch (err: any) {
-      setShareError(err.message || 'Confirmation failed.');
-    } finally {
-      setConfirming(false);
-    }
-  };
-
-  // Step 2: Consented Share with Doctor
-  const handleShareWithDoctor = async () => {
-    if (!brief) return;
-    if (!shareConsentGranted) {
-      setShareError('You must explicitly check the sharing consent checkbox.');
-      return;
-    }
-
-    setSharing(true);
-    setShareError(null);
-
-    const idempotencyKey = 'share-' + brief.revision + '-' + Math.random().toString(36).substring(2, 8);
-
-    try {
-      const shareResult = await apiClient.shareBrief({
-        revision: brief.revision,
-        consent: true,
-        idempotency_key: idempotencyKey,
-      });
-
-      // Update session state
-      const updatedState: IntakeState = {
-        ...state,
-        status: shareResult.status,
-      };
-
-      if (onUpdateState) onUpdateState(updatedState);
-      if (onShareSuccess) onShareSuccess(updatedState);
-      if (onProceedToDone) onProceedToDone();
-    } catch (err: any) {
-      // NEVER show shared success on failed API
-      setShareError(err.message || 'Failed to share brief with doctor. Please retry.');
-    } finally {
-      setSharing(false);
-    }
-  };
-
-  const isConfirmed = brief?.confirmed_revision === brief?.revision;
-
-  if (loading && !brief) {
-    return (
-      <div className="patient-container loading-container" role="status">
-        <div className="spinner" />
-        <p>Generating consultation summary...</p>
-      </div>
-    );
+  async function refreshSession() {
+    const session = await apiClient.getActiveSession();
+    if (!session) throw new Error('This session has ended. Refresh the page to start again.');
+    onUpdateState?.(session);
+    return session;
+  }
+  async function act(action: () => Promise<void>) {
+    setError(''); setBusy(true); speech.stop();
+    try { await action(); }
+    catch (e) { setError(e instanceof Error ? e.message : 'Unable to save your changes.'); }
+    finally { setBusy(false); }
+  }
+  async function correct(key: string, value: string | null, status: FieldStatus, input_mode: 'text' | 'voice') {
+    if (!brief) throw new Error('Reload the current brief before editing.');
+    setConsentedRevision(null);
+    const signature = JSON.stringify([brief.revision, key, value, status, input_mode]);
+    if (signature !== lastCorrection.current.signature) lastCorrection.current = { signature, id: crypto.randomUUID() };
+    const updated = await apiClient.submitCorrection({ field_key: key, value, status, input_mode, expected_revision: brief.revision, client_request_id: lastCorrection.current.id });
+    setBrief(updated);
+    try { await refreshSession(); } catch (e) { setBrief(null); setError(e instanceof Error ? e.message : 'Refresh the updated visit.'); }
   }
 
-  return (
-    <div className="patient-container" role="main">
-      <header className="patient-header">
-        <div className="patient-brand">
-          <span className="brand-logo" aria-hidden="true">🩺</span>
-          <div>
-            <h1 className="patient-title">Review Consultation Brief</h1>
-            <p className="patient-subtitle">
-              Appointment: <code>{state.token_hint}</code> | Revision: {brief?.revision ?? state.revision}
-            </p>
-          </div>
-        </div>
-      </header>
+  async function upload(file: File) {
+    if (!brief) throw new Error('Reload the current brief before attaching a file.');
+    setConsentedRevision(null); setBusy(true); speech.stop();
+    const signature = JSON.stringify([brief.revision, file.name, file.size, file.lastModified]);
+    if (lastUpload.current.signature !== signature) lastUpload.current = { signature, id: crypto.randomUUID() };
+    try {
+      const result = await apiClient.uploadDocument({ file, expected_revision: brief.revision, idempotency_key: lastUpload.current.id });
+      onUpdateState?.(result.state); await load();
+    } finally { setBusy(false); }
+  }
+  async function share() {
+    if (!brief || !confirmed || consentedRevision !== brief.revision || pendingAlert) return;
+    const result = await apiClient.shareBrief({ revision: brief.revision, consent: true, idempotency_key: 'share-' + state.appointment_id + '-' + brief.revision });
+    const updated = { ...state, status: result.status, revision: result.shared_revision };
+    onUpdateState?.(updated); onShareSuccess?.(updated); onProceedToDone?.();
+  }
 
-      {/* Urgent Warning if flagged */}
-      {state.urgent.flagged && (
-        <div className="patient-urgent-alert" role="alert">
-          <strong>⚠️ URGENT HEALTH NOTICE / आवश्यक सूचना</strong>
-          <p>{state.urgent.message || 'Please contact clinic staff immediately if you have chest pain or breathlessness.'}</p>
-        </div>
-      )}
-
-      {error && (
-        <div className="patient-error-banner" role="alert">
-          <span className="error-icon" aria-hidden="true">🚫</span>
-          <p>{error}</p>
-        </div>
-      )}
-
-      {/* Summary Narrative */}
-      <div className="patient-review-card">
-        <div className="summary-card-header">
-          <h2>Summary Narrative / सारांश</h2>
-          {isTtsSupported && (
-            <button
-              type="button"
-              className={`btn-tts-read ${isSpeaking ? 'speaking' : ''}`}
-              onClick={handleReadSummary}
-              aria-label={isSpeaking ? 'Stop speech' : 'Read summary aloud'}
-            >
-              <span aria-hidden="true">{isSpeaking ? '🔊' : '🔈'}</span>
-              <span>{isSpeaking ? 'Stop Reading' : 'Listen Summary / सारांश सुनें'}</span>
-            </button>
-          )}
-        </div>
-
-        <div className="summary-preview-box">
-          <p>{brief?.patient_summary}</p>
-        </div>
-
-        {brief && brief.missing_fields.length > 0 && (
-          <div className="missing-fields-warning">
-            <span className="warning-badge" aria-hidden="true">ℹ️</span>
-            <div>
-              <strong>Missing / Unspecified Information:</strong>
-              <p>
-                The following areas were not fully noted:{' '}
-                {brief.missing_fields.map((f) => f.replace(/_/g, ' ')).join(', ')}.
-                You can add or update them below if relevant.
-              </p>
-            </div>
-          </div>
-        )}
+  return <section className="patient-container patient-work-card" lang={state.language === 'mixed' ? 'en-IN' : state.language}>
+    <div className="patient-card-heading"><h2>{t.summaryTitle}</h2><p>{t.tokenLabel} · {state.token_hint}{brief && <> · {t.revision} {brief.revision}</>}</p></div>
+    <UrgentNotice state={state} busy={busy} onAcknowledge={() => act(async () => { onUpdateState?.(await apiClient.acknowledgeUrgent(state.revision)); })} />
+    {speech.error && <p className="patient-error-banner" role="alert">{speech.error}</p>}
+    {error && <div role="alert" className="patient-error-banner"><p>{error}</p><button className="patient-link-button" disabled={busy} onClick={() => act(async () => { await refreshSession(); await load(); })}>{t.reload}</button></div>}
+    {!brief && busy && <p role="status">Loading your brief…</p>}
+    {brief && <>
+      <div className="summary-preview-box"><p>{brief.patient_summary}</p>
+        {state.voice_consent && speech.isSupported && <button type="button" className="patient-link-button" onClick={() => speech.isSpeaking ? speech.stop() : speech.speak(brief.patient_summary, state.language)}>{speech.isSpeaking ? t.stopReading : t.listenSummary}</button>}
       </div>
-
-      {/* Recorded Details & Field Corrections */}
-      <div className="patient-review-card" style={{ marginTop: '1.25rem' }}>
-        <h3>Recorded Details / दर्ज की गई जानकारी</h3>
-        <p className="fields-intro-text">
-          Review each recorded field below. Tap &quot;Edit&quot; to correct any information.
-        </p>
-
-        <ul className="patient-fields-list">
-          {brief?.fields.map((f) => {
-            const isKnown = f.status === 'known';
-            return (
-              <li key={f.key} className="patient-field-item">
-                <div className="field-info">
-                  <div className="field-title-row">
-                    <strong className="field-key-name">{f.key.replace(/_/g, ' ').toUpperCase()}</strong>
-                    <span className={`status-pill status-${f.status}`}>{f.status}</span>
-                    <span className="source-pill">{f.source}</span>
-                  </div>
-                  <div className="field-value-text">
-                    {isKnown && f.value ? f.value : <em>Not reported / unknown</em>}
-                  </div>
-                  {f.evidence && (
-                    <div className="field-evidence-quote">
-                      <small>Source excerpt: &quot;{f.evidence.excerpt}&quot;</small>
-                    </div>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  className="btn-field-edit"
-                  onClick={() => setActiveEditingField(f)}
-                  aria-label={`Edit ${f.key}`}
-                >
-                  ✏️ Edit / ठीक करें
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      </div>
-
-      {/* Document Attachments */}
-      <div className="patient-review-card" style={{ marginTop: '1.25rem' }}>
-        <DocumentUploader
-          documents={state.documents}
-          onUpload={handleUploadDocument}
-          disabled={loading || sharing}
-        />
-      </div>
-
-      {/* S-04: Confirmation & Consented Sharing Section */}
-      <div className="patient-review-card consent-sharing-card" style={{ marginTop: '1.25rem' }}>
-        <h3>Confirmation & Consented Sharing / पुष्टि एवं साझाकरण</h3>
-
-        {shareError && (
-          <div className="patient-error-banner" role="alert">
-            <span className="error-icon" aria-hidden="true">🚫</span>
-            <p>{shareError}</p>
+      <section className="patient-review-section">
+        <h3>{t.recordedDetailsTitle}</h3>
+        {brief.missing_fields.length > 0 && <p className="patient-note"><strong>{t.missing}</strong> · {brief.missing_fields.map(key => fieldLabel(key, state.language)).join(', ')}</p>}
+        <ul className="patient-fields-list">{brief.fields.map(f => <li key={f.key}>
+          <div><h4>{fieldLabel(f.key, state.language)}</h4><p>{f.value || t.noValue}</p>
+            <small>{t[f.status]} · {f.source === 'document_extracted' ? t.recordedByDoc : t.recordedByPatient}</small>
+            {f.evidence && <blockquote>“{f.evidence.excerpt}”</blockquote>}
           </div>
-        )}
-
-        {/* Step 1: Revision Confirmation */}
-        <div className="confirmation-step-box">
-          <div className="step-indicator">
-            <span className={`step-badge ${isConfirmed ? 'badge-confirmed' : ''}`}>
-              {isConfirmed ? '✓ Confirmed' : 'Step 1'}
-            </span>
-            <strong>
-              {isConfirmed
-                ? `Revision ${brief?.revision} Confirmed / विवरण की पुष्टि हो चुकी है`
-                : 'Confirm Current Details / वर्तमान विवरण की पुष्टि करें'}
-            </strong>
-          </div>
-
-          {!isConfirmed ? (
-            <div className="confirm-action-row">
-              <p className="step-desc">
-                Please verify that the recorded information above is accurate.
-              </p>
-              <button
-                type="button"
-                className="patient-btn-secondary btn-confirm-revision"
-                onClick={handleConfirmRevision}
-                disabled={confirming}
-              >
-                {confirming ? 'Confirming...' : `Confirm Revision ${brief?.revision} / विवरण की पुष्टि करें`}
-              </button>
-            </div>
-          ) : (
-            <p className="confirmed-note">
-              ✅ You confirmed Revision {brief?.revision}. If you edit any field, you will need to re-confirm before sharing.
-            </p>
-          )}
-        </div>
-
-        {/* Step 2: Separate Consent Checkbox & Share Button */}
-        <div className={`sharing-step-box ${!isConfirmed ? 'step-locked' : ''}`}>
-          <div className="step-indicator">
-            <span className="step-badge">Step 2</span>
-            <strong>Doctor Sharing Consent / डॉक्टर से साझा करने की सहमति</strong>
-          </div>
-
-          <label className="patient-checkbox-label consent-share-checkbox">
-            <input
-              type="checkbox"
-              checked={shareConsentGranted}
-              onChange={(e) => setShareConsentGranted(e.target.checked)}
-              disabled={!isConfirmed || sharing}
-              id="doctor-share-consent-checkbox"
-            />
-            <span className="checkbox-text">
-              <strong>I consent to share this consultation brief with clinic staff & my attending doctor.</strong>
-              <br />
-              <small className="notice-subtext">
-                मैं अपने डॉक्टर और क्लिनिक स्टाफ के साथ इस सारांश को साझा करने की स्पष्ट सहमति देता/देती हूँ।
-              </small>
-            </span>
-          </label>
-
-          <div className="share-action-row" style={{ marginTop: '1.25rem' }}>
-            <button
-              type="button"
-              className="patient-btn-submit btn-share-doctor"
-              onClick={handleShareWithDoctor}
-              disabled={!isConfirmed || !shareConsentGranted || sharing}
-            >
-              {sharing ? 'Sharing Brief...' : 'Share with Doctor / डॉक्टर से साझा करें →'}
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Field Correction Modal */}
-      {activeEditingField && (
-        <FieldCorrectionModal
-          field={activeEditingField}
-          language={state.language}
-          onSave={handleSaveCorrection}
-          onClose={() => setActiveEditingField(null)}
-        />
-      )}
-    </div>
-  );
-};
+          <button type="button" className="patient-link-button" disabled={busy || pendingAlert} aria-label={t.editFieldBtn + ' ' + fieldLabel(f.key, state.language)} onClick={() => { speech.stop(); setEditing(f); }}>{t.editFieldBtn}</button>
+        </li>)}</ul>
+      </section>
+      <DocumentUploader documents={state.documents} disabled={busy || pendingAlert} onUpload={upload} language={state.language}
+        onExtract={apiClient.isFixtureMode() ? undefined : async id => {
+          setBusy(true);
+          try { const result = await apiClient.extractDocument(id); await refreshSession(); return result; }
+          finally { setBusy(false); }
+        }} />
+      <section className="patient-review-section"><h3>{t.confirmShare}</h3><p>{t.consentHelp}</p>
+        {confirmed ? <p role="status" className="patient-confirmed">{t.confirmed} · {t.revision} {brief.revision}</p> :
+          <button className="patient-btn-secondary" disabled={busy || pendingAlert} onClick={() => act(async () => {
+            const latest = await apiClient.confirmBrief(brief.revision); setBrief(latest); onUpdateState?.({ ...state, status: 'CONFIRMED', revision: latest.revision });
+          })}>{t.confirmRevisionBtn}</button>}
+        <label className="patient-check"><input type="checkbox" checked={consentedRevision === brief.revision} disabled={!confirmed || busy || pendingAlert}
+          onChange={e => setConsentedRevision(e.target.checked ? brief.revision : null)} /><span>{t.shareConsentLabel}</span></label>
+        <button className="patient-btn-submit" disabled={busy || !confirmed || pendingAlert || consentedRevision !== brief.revision} onClick={() => act(share)}>{t.shareWithDoctorBtn}</button>
+      </section>
+    </>}
+    {editing && <FieldCorrectionModal field={editing} language={state.language} voiceEnabled={state.voice_consent} onSave={correct} onClose={() => setEditing(null)} />}
+  </section>;
+}

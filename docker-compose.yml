@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   frontend:
     build:
@@ -25,9 +23,9 @@ services:
     ports:
       - "8000:8000"
     environment:
-      - ENVIRONMENT=demo
-      - DATABASE_URL=sqlite:////data/medibrief.db
-      - UPLOAD_DIR=/data/uploads
+      - MEDIBRIEF_MODE=demo
+      - MEDIBRIEF_DB_PATH=/data/medibrief.db
+      - MEDIBRIEF_UPLOAD_DIR=/data/uploads
     volumes:
       - medibrief-data:/data
     restart: unless-stopped
