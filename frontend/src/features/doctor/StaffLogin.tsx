@@ -29,8 +29,8 @@ export function StaffLogin({ onLoginSuccess }: { onLoginSuccess: () => void }) {
       <form onSubmit={signIn} className="staff-form">
         <label htmlFor="staff-code">Staff access code</label>
         <input id="staff-code" type="password" autoComplete="current-password" required
-          aria-describedby="staff-code-hint" value={code} onChange={e => setCode(e.target.value)} disabled={loading} />
-        <p id="staff-code-hint" className="staff-help">Default demo code <code>demo-staff-123</code></p>
+          aria-describedby={import.meta.env.DEV ? 'staff-code-hint' : undefined} value={code} onChange={e => setCode(e.target.value)} disabled={loading} />
+        {import.meta.env.DEV && <p id="staff-code-hint" className="staff-help">Local demo code <code>demo-staff-123</code></p>}
         {error && <p role="alert" className="staff-alert">{error}</p>}
         <button type="submit" className="staff-button primary" disabled={loading || !code.trim()}>
           {loading ? 'Signing in…' : 'Sign in to workspace'}

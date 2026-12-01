@@ -6,7 +6,7 @@ Strictly aligned with project-kit/_ai_workspace/08_API_CONTRACTS.md
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status, File, Form, UploadFile
 from fastapi.responses import FileResponse
-from app.config import PATIENT_COOKIE_NAME
+from app.config import PATIENT_COOKIE_NAME, SECURE_COOKIES
 from app.auth.guards import get_current_patient_session
 from app.db.repository import (
     hash_token,
@@ -126,6 +126,7 @@ async def claim_patient_session(
         key=PATIENT_COOKIE_NAME,
         value=raw_token,
         httponly=True,
+        secure=SECURE_COOKIES,
         samesite="lax",
         path="/",
     )

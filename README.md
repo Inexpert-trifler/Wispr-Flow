@@ -52,3 +52,11 @@ Run `python -m pytest -q` from `backend/` with the virtual environment active. R
 ## Scope
 
 The app records what the patient reports and preserves evidence and revisions for physician review. The optional local PDF reader proposes fields from selectable text. Images and scanned PDFs can be shared as originals. Urgent-language rules prompt the patient to contact staff directly. The demo provides neither diagnosis nor emergency monitoring.
+
+## Hosted demo on Render and Vercel
+
+The Render Blueprint at `render.yaml` builds the backend from `backend/` and places the SQLite database and uploads on its `/data` disk. The service requires a unique staff access code of at least 12 characters. Set `STAFF_DEMO_CODE` in Render's environment settings and keep the value out of Git.
+
+After Render's `/api/v1/health` responds, configure Vercel with the same source branch, the Vite preset, and `frontend` as the project root. Set `MEDIBRIEF_BACKEND_URL` in Vercel to the Render HTTPS origin. The Vercel configuration sends `/api/v1/*` to Render and serves patient and staff page routes from the SPA.
+
+Set `PUBLIC_ORIGIN` on Render to the final Vercel HTTPS origin. Redeploy after changing either platform's environment, then verify the API from the Vercel hostname. Run the frontend's `test:live` and `test:voice` tasks with `MEDIBRIEF_TEST_URL` set to that origin and `STAFF_DEMO_CODE` injected securely. These checks create fictional appointments in the hosted demo.

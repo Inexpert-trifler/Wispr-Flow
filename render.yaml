@@ -1,0 +1,26 @@
+services:
+  - type: web
+    name: medibrief-api
+    runtime: docker
+    rootDir: backend
+    branch: codex/medibrief-deployment
+    region: singapore
+    plan: 1c-2g
+    healthCheckPath: /api/v1/health
+    disk:
+      name: medibrief-data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: MEDIBRIEF_MODE
+        value: demo
+      - key: MEDIBRIEF_DB_PATH
+        value: /data/medibrief.db
+      - key: MEDIBRIEF_UPLOAD_DIR
+        value: /data/uploads
+      - key: MEDIBRIEF_SECURE_COOKIES
+        value: "true"
+      - key: MEDIBRIEF_VOICE_JOBS
+        value: "1"
+      - key: STAFF_DEMO_CODE
+        sync: false

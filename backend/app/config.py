@@ -21,7 +21,10 @@ SUPPORTED_LANGUAGES: list[str] = [
 DB_PATH: str = os.getenv("MEDIBRIEF_DB_PATH", str(BASE_DIR / "medibrief.db"))
 UPLOAD_DIR: str = os.getenv("MEDIBRIEF_UPLOAD_DIR", str(BASE_DIR / "uploads"))
 
+SECURE_COOKIES = os.getenv("MEDIBRIEF_SECURE_COOKIES") == "true"
 STAFF_DEMO_CODE: str = os.getenv("STAFF_DEMO_CODE", "demo-staff-123")
+if SECURE_COOKIES and (len(STAFF_DEMO_CODE) < 12 or STAFF_DEMO_CODE == "demo-staff-123"):
+    raise RuntimeError("Configure a unique STAFF_DEMO_CODE of at least 12 characters for hosted operation.")
 
 PATIENT_COOKIE_NAME: str = "medibrief_patient_session"
 STAFF_COOKIE_NAME: str = "medibrief_staff_session"
