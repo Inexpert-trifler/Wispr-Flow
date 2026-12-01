@@ -6,7 +6,7 @@ Strictly aligned with project-kit/_ai_workspace/08_API_CONTRACTS.md
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import FileResponse
-from app.config import STAFF_COOKIE_NAME, STAFF_DEMO_CODE, MODE
+from app.config import STAFF_COOKIE_NAME, STAFF_DEMO_CODE, SECURE_COOKIES, MODE
 from app.auth.guards import get_current_staff_session
 from app.auth.security import check_rate_limit
 from app.db.repository import (
@@ -60,6 +60,7 @@ async def staff_login(
         key=STAFF_COOKIE_NAME,
         value=raw_token,
         httponly=True,
+        secure=SECURE_COOKIES,
         samesite="lax",
         path="/",
     )

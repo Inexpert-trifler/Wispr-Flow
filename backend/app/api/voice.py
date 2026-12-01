@@ -23,7 +23,7 @@ router = APIRouter(prefix="/patient/voice", tags=["patient"])
 SAMPLE_RATE = 16000
 MAX_SECONDS = 60
 MAX_BYTES = SAMPLE_RATE * 2 * MAX_SECONDS + 4096
-slots = BoundedSemaphore(2)
+slots = BoundedSemaphore(int(os.getenv("MEDIBRIEF_VOICE_JOBS", "2")))
 LANGUAGES = {
     "en-IN": "en", "hi-IN": "hi", "gu-IN": "gu", "bn-IN": "bn", "te-IN": "te",
     "mr-IN": "mr", "ta-IN": "ta", "ur-IN": "ur", "kn-IN": "kn", "or-IN": "or",
